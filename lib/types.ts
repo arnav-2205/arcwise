@@ -1,5 +1,6 @@
 // Shared types between the Express engine and the Next UI.
 
+import type { RecommendationExplanation, SiteFacts } from '../server/engine/tokenwise/types';
 export type Layer = 'interface' | 'service' | 'ai' | 'data' | 'config';
 export type SideEffect = 'llm' | 'network' | 'database' | 'filesystem';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
@@ -88,6 +89,8 @@ export interface PromptInfo {
 }
 
 export interface CallSite {
+  /** Derived, non-sensitive facts about the call (raw arguments are never persisted). */
+  facts?: SiteFacts;
   id: string; // path#function
   file: string;
   fn: string;
@@ -117,9 +120,21 @@ export interface CallSite {
 }
 
 export interface Recommendation {
+  /** Structured rationale: problem, proposal, assumptions, risk, confidence, evaluation requirement. */
+  explanation?: RecommendationExplanation;
   id: string;
   siteId: string;
-  kind: 'model-fit' | 'prompt-caching' | 'response-caching' | 'redundant' | 'batching' | 'prompt-bloat' | 'output-cap' | 'context-trimming';
+  kind:
+    | 'model-fit'
+    | 'model-routing'
+    | 'structured-output'
+    | 'prompt-caching'
+    | 'response-caching'
+    | 'redundant'
+    | 'batching'
+    | 'prompt-bloat'
+    | 'output-cap'
+    | 'context-trimming';
   title: string;
   detail: string;
   saving: { low: number; high: number } | null; // USD per month; null = no estimate possible

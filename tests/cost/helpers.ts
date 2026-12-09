@@ -42,7 +42,7 @@ const baseFacts: SiteFacts = {
 };
 
 /** A hand-built call site for cost and recommendation tests. */
-export function makeSite(over: Partial<CallSite> & { facts?: Partial<SiteFacts> } = {}): CallSite & { facts: SiteFacts } {
+export function makeSite(over: Omit<Partial<CallSite>, 'facts'> & { facts?: Partial<SiteFacts> } = {}): CallSite & { facts: SiteFacts } {
   const { facts, ...rest } = over;
   return {
     id: 'src/x.ts#run',

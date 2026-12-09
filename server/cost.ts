@@ -1,5 +1,5 @@
 // Re-runs the cost analyzers after volumes, usage or prompts change, keeping validation state.
-import type { Analysis, Recommendation } from '../lib/types';
+import type { Analysis } from '../lib/types';
 import { siteQuality } from '../lib/savings';
 import { computeFlags, recommend, redundantPairs, withExplanation } from './engine/tokenwise/analyzers';
 import type { CostRecommendation } from './engine/tokenwise/types';
@@ -45,8 +45,6 @@ export function recomputeCost(a: Analysis, fileText: (p: string) => string | und
     if (used.has(r.id)) r.id = `R${++n}`;
     used.add(r.id);
   }
-  // TODO(lead): drop this cast once lib/types Recommendation['kind'] includes 'model-routing' | 'structured-output'
-  // and Recommendation has the optional `explanation` field (see docs/agent-notes/A6a-cost.md).
-  a.recommendations = merged as unknown as Recommendation[];
+  a.recommendations = merged;
   for (const s of a.callSites) s.quality = siteQuality(s, a.recommendations);
 }
