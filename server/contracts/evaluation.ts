@@ -11,13 +11,16 @@
 export type EvaluationDecision = 'validated' | 'inconclusive' | 'failed';
 
 export type EvaluationMethod =
-  | 'paired-bootstrap-percentile' // continuous per-sample score differences
   | 'exact-binomial-noninferiority' // paired binary outcomes (agreement, valid-JSON, ...), exact one-sided bound
-  | 'wilson-paired-noninferiority';
+  | 'wilson-paired-noninferiority' // Newcombe/Wilson paired bound, used when there are enough discordant pairs
+  | 'paired-bootstrap-percentile' // continuous per-sample score differences
+  | 'paired-bootstrap-bca' // continuous, bias-corrected and accelerated, seeded
+  | 't-paired-noninferiority' // small continuous samples (n < 30)
+  | 'bounded-range-exact'; // continuous scores with zero observed variance
 
 export interface EvaluationSummary {
   decision: EvaluationDecision;
-  /** Human-readable, specific reason ("n=60 is below the minimum 184 needed to demonstrate a 2-point margin"). */
+  /** Human-readable, specific reason ("n=60 is below the minimum 183 needed to demonstrate a 2-point margin"). */
   reason: string;
   metric: string; // e.g. 'agreement', 'structured-validity', 'extraction-f1', 'judge-winrate'
   method: EvaluationMethod;
@@ -42,4 +45,11 @@ export interface EvaluationSummary {
   latencyMs: { baselineP50: number; baselineP95: number; candidateP50: number; candidateP95: number };
   costUsd: { baselinePerCall: number; candidatePerCall: number; evaluationTotal: number };
   inputsSource: 'uploaded' | 'synthetic';
+  /** Reproducibility and quality-of-evidence fields (all recorded by runEvaluation). */
+  metricDescription?: string;
+  temperature?: number;
+  repeats?: number;
+  /** Share of inputs excluded because a provider call failed or timed out (affects the decision above 5%). */
+  errorRate?: number;
+  warnings?: string[];
 }
