@@ -67,8 +67,24 @@ strictly disjoint file ownership. The two largest roles were split in two becaus
 
 Wave 2 (after the lead has merged and reviewed wave 1): frontend + API + OpenAPI, tests / CI / benchmarks, documentation.
 
-Status of wave 1: **running. No results are known yet.** Nothing below this line may be read as completed until an agent's report has
-been reviewed, its branch merged, and the merged result verified with command output.
+Status of wave 1: **all seven workstreams merged and verified by the lead** (2026-12-09). Verification after the last merge, run on the
+merged branch: `npx tsc --noEmit` shows exactly 2 errors (a known `req.user` type clash between the new `server/authn` and the legacy
+`server/auth.ts`, resolved when the legacy file is deleted during integration); `npx eslint .` clean; `npx prettier --check .` clean;
+`npx vitest run`: **52 files, 1,146 passed, 9 skipped, 0 failed** (7 skipped = BullMQ contract tests that need a live Redis, 2 = symlink
+tests that need Linux). Per-workstream results and limits are in `docs/agent-notes/` and `docs/INTEGRATION_NOTES.md`.
+
+| Workstream | Merged | Own tests | Not verified |
+| --- | --- | --- | --- |
+| A3 queue (BullMQ + in-memory) | yes | `tests/queue` | live Redis |
+| A6b evaluation (non-inferiority gate) | yes | 79 | real provider/judge calls |
+| A5b hardening + auth | yes | 302 (+2 skipped) | real github.com clone, symlink PoC (Linux CI) |
+| A2 database (Drizzle, PGlite, Neon-ready) | yes | 57 | Neon migrations executed, live Neon tests |
+| A4 AST analysis + graph | yes | 142 | real-world repos |
+| A6a cost + pricing | yes | 187 | 10 prices unverified, last 15k chars of Google page unread |
+| A5a security rules + redaction | yes | 208 | false-positive rate (no labelled ground truth) |
+
+Still to do (lead): integration (runtime composition root, worker, routes, pipeline to DB, auth swap), then wave 2.
+Nothing is wired end to end yet: the new modules exist and are unit-tested, but the running app still uses the legacy path.
 
 **Incident (2026-12-09, wave 1 launch):** the harness created every agent worktree from the original commit `38079b9`, not from the
 foundation commit on `upgrade/engineering-v2`, so the agents initially could not see the contracts, config, audit or lint setup their

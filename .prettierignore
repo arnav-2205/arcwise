@@ -9,3 +9,7 @@ public
 src/shaders
 docs/screenshots
 *.md
+fixtures
+.claude
+docker-compose.yml
+Dockerfile
