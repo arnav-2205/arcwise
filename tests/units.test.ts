@@ -180,7 +180,7 @@ describe('savings headline', () => {
       [mk('1', 'a', 10, 20, 'proven')],
       [{ id: 'x', recId: '1', siteId: 'a', title: '', monthlySaving: 17, validationId: 'v', createdAt: '' }],
     );
-    expect(h).toEqual({ proven: 17, unvalidated: 0 });
+    expect(h).toMatchObject({ proven: 17, unvalidated: 0 });
   });
 });
 

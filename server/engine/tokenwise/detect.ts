@@ -1,10 +1,15 @@
 // Finds LLM API call sites, resolves the model and the system prompt, and estimates tokens.
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import type { CallSite, FunctionInfo, PromptInfo } from '../../../lib/types';
 import type { SourceFile } from '../source';
 import type { Structure } from '../parse';
 import { enclosingFunction, resolveImport } from '../parse';
+import { redactSecrets } from '../risk/rules';
 import { estimateTokens, indentOf, lineIndex, matchBracket } from '../text';
+import { CLASSIFY_OUTPUT_RE, CLASSIFY_TASK_RE, createAstDetector, isJsLike } from './astdetect';
+import { compatProvider } from './providers';
+import type { DetectedSite, RawSite, SiteFacts } from './types';
 
 export const DEFAULT_CALLS_PER_MONTH = 10_000;
 /** Documented assumption for user content per chat call when it cannot be resolved statically. */
@@ -86,7 +91,9 @@ export function findPrompts(files: SourceFile[], sites: CallSite[]): FoundPrompt
     const add = (name: string, at: number, expr: string) => {
       const v = stringValue(expr);
       if (!v || v.text.trim().length < 60) return;
-      const key = v.text.trim().slice(0, 200);
+      // Stored text is redacted, as site prompts are; tokens come from the original.
+      const text = redactSecrets(v.text);
+      const key = text.trim().slice(0, 200);
       if (seen.has(key)) return;
       seen.add(key);
       const line = idx.lineOf(at);
@@ -96,7 +103,7 @@ export function findPrompts(files: SourceFile[], sites: CallSite[]): FoundPrompt
         name,
         file: f.path,
         line,
-        text: v.text,
+        text,
         tokens: estimateTokens(v.text),
         usedBy: used?.id ?? null,
       });
@@ -113,127 +120,190 @@ export function findPrompts(files: SourceFile[], sites: CallSite[]): FoundPrompt
   return out.sort((a, b) => b.tokens - a.tokens);
 }
 
-/** OpenAI-compatible hosts reached through the OpenAI SDK (baseURL) or raw HTTP. */
-const COMPAT: [RegExp, string][] = [
-  [/openrouter\.ai|OPENROUTER|@openrouter\//i, 'OpenRouter'],
-  [/api\.groq\.com|GROQ_API_KEY/, 'Groq'],
-  [/api\.together\.xyz|TOGETHER_API_KEY/, 'Together'],
-  [/api\.deepseek\.com|DEEPSEEK_API_KEY/, 'DeepSeek'],
-  [/api\.mistral\.ai|MISTRAL_API_KEY/, 'Mistral'],
-  [/api\.x\.ai|XAI_API_KEY/, 'xAI'],
-  [/api\.perplexity\.ai|PERPLEXITY_API_KEY/, 'Perplexity'],
-  [/api\.fireworks\.ai|FIREWORKS_API_KEY/, 'Fireworks'],
-];
-function compatProvider(text: string): string | null {
-  for (const [re, name] of COMPAT) if (re.test(text)) return name;
-  return null;
-}
-
-const CLASSIFY_HINT =
-  /\b(classif\w*|categor\w*|label\w*|sentiment|intent|route the|routing|yes or no|true or false|one word|single word|respond with only|reply with only|answer with only|score from)\b/i;
-
 export interface DetectContext {
   files: SourceFile[];
   structure: Structure;
   readText(rel: string): Promise<string | null>;
 }
 
-export interface DetectedSite extends CallSite {
-  argsText: string;
-}
+export type { DetectedSite, SiteFacts } from './types';
 
+/**
+ * Finds every LLM call site. TypeScript and JavaScript use the compiler API (astdetect.ts); Python and other
+ * languages use the text patterns above. Raw call arguments are never kept: booleans and signatures derived from
+ * them live in `facts`, and prompt text is redacted before it is stored (audit S-6).
+ */
 export async function detectCallSites(ctx: DetectContext): Promise<DetectedSite[]> {
   const out: DetectedSite[] = [];
   const ids = new Set<string>();
   const byPath = new Map(ctx.files.map(f => [f.path, f]));
+  const known = new Set(byPath.keys());
+  const ast = createAstDetector({
+    files: byPath,
+    readText: ctx.readText,
+    resolveImport: (from, spec) => resolveImport(from, spec, byPath.get(from)?.language ?? 'TypeScript', known),
+  });
   for (const f of ctx.files) {
     if (f.isTest) continue;
-    const pkgs = ctx.structure.packages.get(f.path) ?? [];
     const fns = ctx.structure.functions.get(f.path) ?? [];
-    const idx = lineIndex(f.text);
-    const seenAt = new Set<number>();
-    for (const p of PATTERNS) {
-      if (p.needs && !p.needs(pkgs, f)) continue;
-      for (const m of f.text.matchAll(p.re)) {
-        const at = m.index!;
-        if (seenAt.has(at)) continue;
-        const line = idx.lineOf(at);
-        const lineText = f.text.split('\n')[line - 1] ?? '';
-        if (/^\s*(\/\/|#|\*|\/\*)/.test(lineText)) continue;
-        const open = at + m[0].lastIndexOf('(');
-        const close = open >= 0 ? matchBracket(f.text, open) : -1;
-        if (close < 0) continue;
-        seenAt.add(at);
-        const args = f.text.slice(open + 1, close - 1);
-        const endLine = idx.lineOf(close - 1);
-        const fn = enclosingFunction(fns, line);
-        let provider = p.provider;
-        if (provider === 'OpenAI' && pkgs.includes('groq')) provider = 'Groq';
-        if (provider === 'HTTP')
-          provider =
-            compatProvider(m[0] + args) ??
-            compatProvider(f.text) ??
-            (/anthropic|v1\/messages/.test(m[0]) ? 'Anthropic' : /googleapis/.test(m[0]) ? 'Google' : 'OpenAI-compatible');
-        else if (provider === 'OpenAI' || provider === 'Vercel AI SDK') {
-          const c = compatProvider(f.text);
-          if (c) provider = provider === 'OpenAI' ? c : `${c} (AI SDK)`;
-        }
-        if (provider === 'LangChain')
-          provider = /Anthropic/.test(m[0]) ? 'Anthropic (LangChain)' : /Google/.test(m[0]) ? 'Google (LangChain)' : 'OpenAI (LangChain)';
-        const api =
-          p.provider === 'Vercel AI SDK' ? /\w+/.exec(m[0])![0] : p.api === 'messages' && /stream/.test(m[0]) ? 'messages (stream)' : p.api;
+    const raws = isJsLike(f.language) ? await ast.detect(f) : await detectWithPatterns(f, ctx, byPath);
+    for (const raw of raws) {
+      const fn = enclosingFunction(fns, raw.line);
+      const fnName = fn?.name ?? raw.fnName ?? '<module>';
+      const isEmbed = /embed/i.test(raw.api);
+      const guess = isEmbed ? 0 : raw.args.classifyOutput ? 20 : 400;
+      const outputTokens = isEmbed ? 0 : raw.maxTokens != null ? Math.min(raw.maxTokens, guess) : guess;
+      const promptTokens = raw.systemPrompt?.tokens ?? 0;
+      const inputTokens = isEmbed ? ASSUMED_EMBED_TOKENS : promptTokens + ASSUMED_USER_TOKENS;
+      const capUsed = raw.maxTokens != null && raw.maxTokens < guess;
 
-        const model = resolveModel(args, f, fns, line, ctx, byPath);
-        const maxTokens = numberArg(
-          args,
-          /\b(?:max_tokens|maxTokens|max_output_tokens|max_completion_tokens|maxOutputTokens|max_new_tokens)\s*[:=]\s*(\d[\d_]*)/,
-        );
-        const streaming = /\bstream\s*[:=]\s*(true|True)\b/.test(args) || /stream/i.test(m[0]);
-        const tools = /\btools\s*[:=]/.test(args);
-        const hasTimeout =
-          /\b(timeout|request_timeout|signal)\s*[:=]/.test(args) ||
-          /\b(?:OpenAI|Anthropic|AsyncOpenAI|AsyncAnthropic)\s*\([^)]*\btimeout\b/s.test(f.text);
-        const officialSdk = ['OpenAI', 'Anthropic', 'Groq'].includes(provider) && p.provider !== 'HTTP';
-        const hasRetry = officialSdk || /\b(maxRetries|max_retries|retry|retries|backoff|tenacity)\b/i.test(f.text);
-        const systemPrompt = await resolveSystemPrompt(args, f, fns, line, ctx, byPath);
-        const inLoop = isInLoop(f, fn, at, line);
+      let id = `${f.path}#${fnName}`;
+      if (ids.has(id)) id += `:${raw.line}`;
+      ids.add(id);
+      const facts: SiteFacts = {
+        cacheConfigured: raw.args.cacheConfigured || raw.scope.cacheConfigured,
+        historyPassed: raw.args.historyPassed,
+        classifyTask: raw.args.classifyTask,
+        parsesJson: raw.scope.parsesJson,
+        structuredOutputConfigured: raw.args.structuredOutputConfigured,
+        difficultySignal: raw.scope.difficultySignal,
+        userContentSig: raw.args.userContentSig,
+        promptOrigin: raw.promptOrigin,
+        detector: raw.detector,
+        inputBasis: {
+          systemPromptTokens: promptTokens,
+          userTokensAssumed: isEmbed ? ASSUMED_EMBED_TOKENS : ASSUMED_USER_TOKENS,
+          kind: isEmbed ? 'embedding' : 'chat',
+        },
+        outputBasis: isEmbed
+          ? 'embedding'
+          : capUsed
+            ? 'max-tokens-cap'
+            : raw.args.classifyOutput
+              ? 'classification-heuristic'
+              : 'general-heuristic',
+      };
+      out.push({
+        id,
+        file: f.path,
+        fn: fnName,
+        lines: raw.lines,
+        provider: raw.provider,
+        api: raw.api,
+        model: raw.model.value,
+        modelResolved: raw.model.how,
+        inLoop: raw.inLoop,
+        maxTokens: raw.maxTokens,
+        streaming: raw.streaming,
+        tools: raw.tools,
+        hasTimeout: raw.hasTimeout,
+        hasRetry: raw.hasRetry,
+        // Prompt text is redacted before it is stored; the token count was taken from the original text.
+        systemPrompt: raw.systemPrompt ? { ...raw.systemPrompt, text: redactSecrets(raw.systemPrompt.text) } : null,
+        inputTokens,
+        outputTokens,
+        outputTokensSource: capUsed ? 'max-tokens' : 'task-guess',
+        callsPerMonth: DEFAULT_CALLS_PER_MONTH,
+        callsSource: 'default',
+        flags: [],
+        quality: 'unvalidated',
+        facts,
+      });
+    }
+  }
+  return out;
+}
 
-        const isEmbed = /embed/i.test(api);
-        const classifyLike = CLASSIFY_HINT.test(systemPrompt?.text ?? '') || CLASSIFY_HINT.test(args);
-        const guess = isEmbed ? 0 : classifyLike ? 20 : 400;
-        const outputTokens = isEmbed ? 0 : maxTokens != null ? Math.min(maxTokens, guess) : guess;
-        const inputTokens = isEmbed ? ASSUMED_EMBED_TOKENS : (systemPrompt?.tokens ?? 0) + ASSUMED_USER_TOKENS;
-
-        let id = `${f.path}#${fn?.name ?? '<module>'}`;
-        if (ids.has(id)) id += `:${line}`;
-        ids.add(id);
-        const site: DetectedSite = {
-          id,
-          file: f.path,
-          fn: fn?.name ?? '<module>',
-          lines: [line, endLine],
-          provider,
-          api,
-          model: model.value,
-          modelResolved: model.how,
-          inLoop,
-          maxTokens,
-          streaming,
-          tools,
-          hasTimeout,
-          hasRetry,
-          systemPrompt,
-          inputTokens,
-          outputTokens,
-          outputTokensSource: maxTokens != null && maxTokens < guess ? 'max-tokens' : 'task-guess',
-          callsPerMonth: DEFAULT_CALLS_PER_MONTH,
-          callsSource: 'default',
-          flags: [],
-          quality: 'unvalidated',
-          argsText: args,
-        };
-        out.push(site);
+/** Text-pattern detection, used for Python and any language the AST detector does not cover. */
+async function detectWithPatterns(f: SourceFile, ctx: DetectContext, byPath: Map<string, SourceFile>): Promise<RawSite[]> {
+  const out: RawSite[] = [];
+  const pkgs = ctx.structure.packages.get(f.path) ?? [];
+  const fns = ctx.structure.functions.get(f.path) ?? [];
+  const idx = lineIndex(f.text);
+  const seenAt = new Set<number>();
+  for (const p of PATTERNS) {
+    if (p.needs && !p.needs(pkgs, f)) continue;
+    for (const m of f.text.matchAll(p.re)) {
+      const at = m.index!;
+      if (seenAt.has(at)) continue;
+      const line = idx.lineOf(at);
+      const lineText = f.text.split('\n')[line - 1] ?? '';
+      if (/^\s*(\/\/|#|\*|\/\*)/.test(lineText)) continue;
+      const open = at + m[0].lastIndexOf('(');
+      const close = open >= 0 ? matchBracket(f.text, open) : -1;
+      if (close < 0) continue;
+      seenAt.add(at);
+      const args = f.text.slice(open + 1, close - 1);
+      const endLine = idx.lineOf(close - 1);
+      const fn = enclosingFunction(fns, line);
+      let provider = p.provider;
+      if (provider === 'OpenAI' && pkgs.includes('groq')) provider = 'Groq';
+      if (provider === 'HTTP')
+        provider =
+          compatProvider(m[0] + args) ??
+          compatProvider(f.text) ??
+          (/anthropic|v1\/messages/.test(m[0]) ? 'Anthropic' : /googleapis/.test(m[0]) ? 'Google' : 'OpenAI-compatible');
+      else if (provider === 'OpenAI' || provider === 'Vercel AI SDK') {
+        const c = compatProvider(f.text);
+        if (c) provider = provider === 'OpenAI' ? c : `${c} (AI SDK)`;
       }
+      if (provider === 'LangChain')
+        provider = /Anthropic/.test(m[0]) ? 'Anthropic (LangChain)' : /Google/.test(m[0]) ? 'Google (LangChain)' : 'OpenAI (LangChain)';
+      const api =
+        p.provider === 'Vercel AI SDK' ? /\w+/.exec(m[0])![0] : p.api === 'messages' && /stream/.test(m[0]) ? 'messages (stream)' : p.api;
+
+      const model = resolveModel(args, f, fns, line, ctx, byPath);
+      const maxTokens = numberArg(
+        args,
+        /\b(?:max_tokens|maxTokens|max_output_tokens|max_completion_tokens|maxOutputTokens|max_new_tokens)\s*[:=]\s*(\d[\d_]*)/,
+      );
+      const streaming = /\bstream\s*[:=]\s*(true|True)\b/.test(args) || /stream/i.test(m[0]);
+      const tools = /\btools\s*[:=]/.test(args);
+      const hasTimeout =
+        /\b(timeout|request_timeout|signal)\s*[:=]/.test(args) ||
+        /\b(?:OpenAI|Anthropic|AsyncOpenAI|AsyncAnthropic)\s*\([^)]*\btimeout\b/s.test(f.text);
+      const officialSdk = ['OpenAI', 'Anthropic', 'Groq'].includes(provider) && p.provider !== 'HTTP';
+      const hasRetry = officialSdk || /\b(maxRetries|max_retries|retry|retries|backoff|tenacity)\b/i.test(f.text);
+      const systemPrompt = await resolveSystemPrompt(args, f, fns, line, ctx, byPath);
+      const lines = f.text.split('\n');
+      const scopeText = fn ? lines.slice(fn.lines[0] - 1, fn.lines[1]).join('\n') : args;
+      const userOf = /role["']?\s*[:=]\s*["']user["']\s*,\s*["']?content["']?\s*[:=]\s*([^,}\n]+)/.exec(args)?.[1].trim();
+      out.push({
+        provider,
+        api,
+        line,
+        lines: [line, endLine],
+        model,
+        maxTokens,
+        streaming,
+        tools,
+        hasTimeout,
+        hasRetry,
+        systemPrompt,
+        promptOrigin: null,
+        inLoop: isInLoop(f, fn, at, line),
+        fnName: null,
+        args: {
+          classifyOutput: CLASSIFY_OUTPUT_RE.test(systemPrompt?.text ?? '') || CLASSIFY_OUTPUT_RE.test(args),
+          classifyTask: CLASSIFY_TASK_RE.test(systemPrompt?.text ?? '') || CLASSIFY_TASK_RE.test(args),
+          cacheConfigured: /cache_control|cachedContent/.test(args),
+          historyPassed:
+            /\.\.\.\s*(history|messages|thread|conversation)|\b(messages|contents?)\s*[:=]\s*(history|thread|conversation|all_?[mM]essages|transcript)\b|JSON\.stringify\(\s*(thread|history|doc)/.test(
+              args,
+            ),
+          structuredOutputConfigured: /\b(response_format|response_schema|response_mime_type|json_schema|tool_choice)\b/.test(args),
+          userContentSig: userOf ? createHash('sha1').update(userOf).digest('hex').slice(0, 12) : null,
+        },
+        scope: {
+          parsesJson: /\bjson\.loads\s*\(|\bJSON\.parse\s*\(/.test(scopeText),
+          difficultySignal:
+            /\b(is_complex|is_simple|is_hard|is_easy|complexity|difficulty|escalat\w*|needs_reasoning|simple_query|hard_query)\b/i.test(
+              scopeText,
+            ),
+          cacheConfigured: /cache_control|cachedContent/.test(scopeText),
+        },
+        detector: 'regex',
+      });
     }
   }
   return out;
@@ -502,7 +572,7 @@ async function resolveSystemPrompt(
 function isInLoop(f: SourceFile, fn: FunctionInfo | null, at: number, line: number): boolean {
   const lines = f.text.split('\n');
   if (f.language === 'Python') {
-    if (/\bfor\s+\w+\s+in\b/.test(lines[line - 1]) && /[\[(]/.test(lines[line - 1])) return true;
+    if (/\bfor\s+\w+\s+in\b/.test(lines[line - 1]) && /[[(]/.test(lines[line - 1])) return true;
     let min = indentOf(lines[line - 1]);
     for (let i = line - 2; i >= 0; i--) {
       const l = lines[i];
