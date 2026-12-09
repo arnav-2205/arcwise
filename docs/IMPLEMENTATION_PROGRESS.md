@@ -69,3 +69,9 @@ Wave 2 (after the lead has merged and reviewed wave 1): frontend + API + OpenAPI
 
 Status of wave 1: **running. No results are known yet.** Nothing below this line may be read as completed until an agent's report has
 been reviewed, its branch merged, and the merged result verified with command output.
+
+**Incident (2026-12-09, wave 1 launch):** the harness created every agent worktree from the original commit `38079b9`, not from the
+foundation commit on `upgrade/engineering-v2`, so the agents initially could not see the contracts, config, audit or lint setup their
+briefs referenced. Detected by listing the worktrees (`git worktree list`) right after launch; each agent was told to
+`git merge upgrade/engineering-v2` and re-check anything built from assumptions. Any agent that reports building against missing
+contracts will have its work re-verified during integration.
