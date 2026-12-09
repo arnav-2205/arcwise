@@ -1,0 +1,32 @@
+{
+  "ruleId": "ARC-SEC-011",
+  "slug": "ssrf",
+  "positive": {
+    "fetch.ts": [
+      {
+        "line": 3,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "axios.ts": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "requests.py": [
+      {
+        "line": 6,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ]
+  },
+  "negative": [
+    "fixed-host.ts",
+    "allowlist.ts",
+    "fixed.py"
+  ]
+}
