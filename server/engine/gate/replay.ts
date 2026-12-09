@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { CallSite, Recommendation, ValidationReport } from '../../../lib/types';
 import { completeJson, type Llm, type LlmUsage } from '../llm';
 import { costPerCall } from '../tokenwise/pricing';
+import { cleanInputs } from './inputs';
 import {
   assertionScore,
   classificationDiff,
@@ -24,8 +25,21 @@ export interface CallResult {
   text: string;
   inputTokens: number;
   outputTokens: number;
+  /** Wall-clock latency of the successful request in ms, added by the evaluation runner. */
+  latencyMs?: number;
 }
-export type ModelCaller = (req: { model: string; system: string | null; input: string; maxTokens: number }) => Promise<CallResult>;
+export interface ModelRequest {
+  model: string;
+  system: string | null;
+  input: string;
+  maxTokens: number;
+  /** Sampling temperature; the evaluation pins it (default 0) and records it. */
+  temperature?: number;
+  /** Seed for APIs that support one (OpenAI); ignored where the API has none (Anthropic). */
+  seed?: number;
+  signal?: AbortSignal;
+}
+export type ModelCaller = (req: ModelRequest) => Promise<CallResult>;
 
 export const MIN_INPUTS = 50;
 export const TARGET_INPUTS = 200;
@@ -36,56 +50,171 @@ export function replayProvider(site: CallSite): 'openai' | 'anthropic' | null {
   return null;
 }
 
-/** Calls the provider's HTTP API directly with the customer's key. */
-export function httpCaller(provider: 'openai' | 'anthropic', apiKey: string, fetchImpl: typeof fetch = fetch): ModelCaller {
-  return async ({ model, system, input, maxTokens }) => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        if (provider === 'openai') {
-          const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            signal: AbortSignal.timeout(60_000),
-            headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({
-              model,
-              max_tokens: maxTokens,
-              messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: input }],
-            }),
-          });
-          if (!res.ok) throw new Error(`OpenAI answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-          const j = (await res.json()) as {
-            choices: { message: { content: string } }[];
-            usage: { prompt_tokens: number; completion_tokens: number };
-          };
-          return {
-            text: j.choices[0]?.message?.content ?? '',
-            inputTokens: j.usage.prompt_tokens,
-            outputTokens: j.usage.completion_tokens,
-          };
-        }
-        const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          signal: AbortSignal.timeout(60_000),
-          headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-          body: JSON.stringify({
-            model,
-            max_tokens: maxTokens,
-            ...(system ? { system } : {}),
-            messages: [{ role: 'user', content: input }],
-          }),
-        });
-        if (!res.ok) throw new Error(`Anthropic answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-        const j = (await res.json()) as {
-          content: { type: string; text?: string }[];
-          usage: { input_tokens: number; output_tokens: number };
-        };
-        return { text: j.content.map(c => c.text ?? '').join(''), inputTokens: j.usage.input_tokens, outputTokens: j.usage.output_tokens };
-      } catch (e) {
-        if (attempt >= 2 || /\b(400|401|403|404)\b/.test(String(e))) throw e;
-        await new Promise(r => setTimeout(r, 1000 * 2 ** attempt));
-      }
+/** Failure of one provider request. `status` is the HTTP status, or null for timeouts and network errors. */
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+    readonly kind: 'http' | 'timeout' | 'network',
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+  }
+}
+
+/** 408, 429, 5xx, timeouts and network errors are worth retrying; other 4xx (bad request, auth, not found) never are. */
+export function isRetryable(e: unknown): boolean {
+  if (!(e instanceof ProviderError)) return false;
+  if (e.kind !== 'http') return true;
+  return e.status === 408 || e.status === 429 || (e.status !== null && e.status >= 500);
+}
+
+/** OpenAI reasoning families reject a non-default temperature; for them the parameter is omitted. */
+export function supportsTemperature(model: string): boolean {
+  return !/^(o\d|gpt-5)/i.test(model.replace(/^[a-z0-9-]+\//i, ''));
+}
+
+/** Calls the provider's HTTP API directly with the customer's key. One attempt per call; retries live in callWithRetry. */
+export function httpCaller(
+  provider: 'openai' | 'anthropic',
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs = 60_000,
+): ModelCaller {
+  return async ({ model, system, input, maxTokens, temperature = 0, seed, signal }) => {
+    const name = provider === 'openai' ? 'OpenAI' : 'Anthropic';
+    const sig = signal ?? AbortSignal.timeout(timeoutMs);
+    const pin = supportsTemperature(model) ? { temperature } : {};
+    let res: Response;
+    try {
+      res =
+        provider === 'openai'
+          ? await fetchImpl('https://api.openai.com/v1/chat/completions', {
+              method: 'POST',
+              signal: sig,
+              headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+              body: JSON.stringify({
+                model,
+                max_tokens: maxTokens,
+                ...pin,
+                ...(seed != null ? { seed } : {}),
+                messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: input }],
+              }),
+            })
+          : await fetchImpl('https://api.anthropic.com/v1/messages', {
+              method: 'POST',
+              signal: sig,
+              headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+              body: JSON.stringify({
+                model,
+                max_tokens: maxTokens,
+                ...pin, // the Anthropic Messages API has no seed parameter
+                ...(system ? { system } : {}),
+                messages: [{ role: 'user', content: input }],
+              }),
+            });
+    } catch (e) {
+      const aborted = e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError');
+      throw new ProviderError(
+        `${name} request ${aborted ? 'timed out or was aborted' : 'failed'}: ${String(e)}`,
+        null,
+        aborted ? 'timeout' : 'network',
+      );
     }
+    if (!res.ok) {
+      const ra = Number(res.headers?.get?.('retry-after'));
+      throw new ProviderError(
+        `${name} answered ${res.status}: ${(await res.text()).slice(0, 200)}`,
+        res.status,
+        'http',
+        Number.isFinite(ra) && ra > 0 ? ra * 1000 : undefined,
+      );
+    }
+    if (provider === 'openai') {
+      const j = (await res.json()) as {
+        choices: { message: { content: string } }[];
+        usage: { prompt_tokens: number; completion_tokens: number };
+      };
+      return { text: j.choices[0]?.message?.content ?? '', inputTokens: j.usage.prompt_tokens, outputTokens: j.usage.completion_tokens };
+    }
+    const j = (await res.json()) as {
+      content: { type: string; text?: string }[];
+      usage: { input_tokens: number; output_tokens: number };
+    };
+    return { text: j.content.map(c => c.text ?? '').join(''), inputTokens: j.usage.input_tokens, outputTokens: j.usage.output_tokens };
   };
+}
+
+export interface RetryOptions {
+  /** Retries after the first attempt (default 3). */
+  retries?: number;
+  /** First backoff delay; doubles each retry (default 500 ms), capped at maxDelayMs (default 8000). */
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  /** Per-attempt timeout (default 60 s). */
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** Injected for tests; default is a timer that also wakes up on abort. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        reject(new DOMException('Aborted', 'AbortError'));
+      },
+      { once: true },
+    );
+  });
+
+export const isAbort = (e: unknown): boolean => e instanceof Error && e.name === 'AbortError';
+
+/**
+ * Runs one request with a per-attempt timeout and exponential backoff. Does NOT retry non-retryable 4xx errors;
+ * retries 408/429/5xx/timeouts/network errors, honouring Retry-After when it is longer than the backoff.
+ * An abort of `opts.signal` stops everything immediately (rethrown as AbortError, never retried).
+ */
+export async function callWithRetry(
+  caller: ModelCaller,
+  req: Omit<Parameters<ModelCaller>[0], 'signal'>,
+  opts: RetryOptions = {},
+): Promise<CallResult> {
+  const retries = opts.retries ?? 3;
+  const base = opts.baseDelayMs ?? 500;
+  const cap = opts.maxDelayMs ?? 8000;
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const sleep = opts.sleep ?? defaultSleep;
+  for (let attempt = 0; ; attempt++) {
+    if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const ctl = new AbortController();
+    const onAbort = (): void => ctl.abort();
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          ctl.abort();
+          reject(new ProviderError(`Request timed out after ${timeoutMs} ms`, null, 'timeout'));
+        }, timeoutMs);
+      });
+      const res = await Promise.race([caller({ ...req, signal: ctl.signal }), timeout]);
+      return res;
+    } catch (e) {
+      if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (attempt >= retries || !isRetryable(e)) throw e;
+      const wait = Math.max(Math.min(cap, base * 2 ** attempt), e instanceof ProviderError ? (e.retryAfterMs ?? 0) : 0);
+      await sleep(wait, opts.signal);
+    } finally {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    }
+  }
 }
 
 export function candidateOf(site: CallSite, rec: Recommendation) {
@@ -144,8 +273,8 @@ export async function runReplay(opts: {
   let done = 0;
   const pairs = await pool(inputs, 4, async inp => {
     const [b, c] = await Promise.all([
-      caller({ model: site.model, system: site.systemPrompt?.text ?? null, input: inp.input, maxTokens }),
-      caller({ model: cand.model, system: cand.system, input: inp.input, maxTokens }),
+      callWithRetry(caller, { model: site.model, system: site.systemPrompt?.text ?? null, input: inp.input, maxTokens, temperature: 0 }),
+      callWithRetry(caller, { model: cand.model, system: cand.system, input: inp.input, maxTokens, temperature: 0 }),
     ]);
     opts.onProgress?.(++done, inputs.length);
     return { inp, b, c };
@@ -159,7 +288,6 @@ export async function runReplay(opts: {
   const task = opts.taskType ?? detectTaskType(ok.map(p => p.b.text));
   let diffs: number[];
   let scoring: string;
-  let consistency: number | null = null;
   if (opts.assertions?.length) {
     diffs = ok.map(p => assertionScore(p.c.text, opts.assertions!) - assertionScore(p.b.text, opts.assertions!));
     scoring = `User assertions (${opts.assertions.length})`;
@@ -196,7 +324,7 @@ export async function runReplay(opts: {
     });
     const vs = verdicts.filter((v): v is { diff: number; consistent: boolean } => !(v instanceof Error));
     diffs = vs.map(v => v.diff);
-    consistency = vs.filter(v => v.consistent).length / vs.length;
+    const consistency = vs.filter(v => v.consistent).length / vs.length;
     scoring = `Pairwise judge, run twice with positions swapped (consistency ${(consistency * 100).toFixed(0)}%)`;
   } else {
     diffs = ok.map(p => extractionDiff(p.b.text, p.c.text));
@@ -256,5 +384,8 @@ export async function syntheticInputs(llm: Llm, usage: LlmUsage, site: CallSite,
     );
     out.push(...(r?.inputs ?? []));
   }
-  return [...new Set(out)].slice(0, n).map(input => ({ input }));
+  return cleanInputs(
+    out.map(input => ({ input })),
+    { max: n },
+  ).inputs;
 }
