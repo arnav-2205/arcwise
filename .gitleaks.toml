@@ -1,0 +1,13 @@
+# Secret scanning configuration. The fixtures contain deliberately fake credentials that exist to test
+# Arcwise's own detection rules; they are allow-listed by path, not by pattern.
+title = "arcwise gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Intentionally fake credentials in detection-rule fixtures"
+paths = [
+  '''fixtures/''',
+  '''tests/''',
+]
