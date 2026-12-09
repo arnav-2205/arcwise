@@ -48,3 +48,24 @@ Branch: `upgrade/engineering-v2` (local; nothing pushed).
 **Blockers:** none for implementation. Live verification pending: Neon, Redis, LLM providers, GitHub OAuth.
 
 _Later phases are appended below as they are completed._
+
+## Multi-agent coordination (actual, as run)
+
+Native subagents with isolated git worktrees were available and used. The lead (this session) owns contracts, config, `pipeline.ts`,
+`routes.ts` and integration. Wave 1 launched 2026-12-09, seven engineers in parallel, each on its own branch and worktree, with
+strictly disjoint file ownership. The two largest roles were split in two because their files do not overlap.
+
+| ID | Role | Owns (summary) |
+|---|---|---|
+| A2-database | PostgreSQL / Neon persistence | `server/db/**`, `drizzle/**`, legacy importer, `tests/db/**` |
+| A3-queue | Redis + BullMQ, workers, SSE | `server/queue/**`, `tests/queue/**` |
+| A4-analysis | AST parsing, resolver, graph, cycles | `server/engine/analysis/**`, `server/engine/parse.ts`, `tests/analysis/**` |
+| A5a-security-rules | Detection rules, redaction | `server/security/{rules,engine,redact,ast}`, `server/engine/risk/**` |
+| A5b-hardening | Repo URL / git / symlinks, auth, HTTP hardening | `server/security/{repoUrl,gitFetch,paths}`, `server/engine/source.ts`, `server/authn/**`, `server/http/{securityHeaders,rateLimit,csrf}.ts` |
+| A6a-cost | LLM detection, pricing registry, recommendations | `server/engine/tokenwise/**`, `lib/savings.ts`, `server/cost.ts` |
+| A6b-evaluation | Non-inferiority statistics, replay, ledger | `server/engine/gate/**`, `docs/EVALUATION_METHODOLOGY.md` |
+
+Wave 2 (after the lead has merged and reviewed wave 1): frontend + API + OpenAPI, tests / CI / benchmarks, documentation.
+
+Status of wave 1: **running. No results are known yet.** Nothing below this line may be read as completed until an agent's report has
+been reviewed, its branch merged, and the merged result verified with command output.
