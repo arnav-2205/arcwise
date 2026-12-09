@@ -43,5 +43,7 @@ export interface AuthStore {
   touchSession(tokenHash: string, now: Date): Promise<void>;
   deleteSession(tokenHash: string): Promise<void>;
   deleteAllSessions(userId: string): Promise<number>;
+  /** Replace the stored password hash (rehash-on-login after a cost upgrade). */
+  updatePasswordHash(userId: string, passwordHash: string): Promise<void>;
   recordAudit(event: AuditEventInput): Promise<void>;
 }

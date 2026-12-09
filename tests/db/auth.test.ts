@@ -106,3 +106,13 @@ describe('audit', () => {
     expect(anon[0].userId).toBeNull();
   });
 });
+
+describe('updatePasswordHash', () => {
+  it('replaces the stored hash for that user only', async () => {
+    const a = await data.auth.createUser({ email: 'rehash-a@example.com', name: null, passwordHash: 'old' });
+    const b = await data.auth.createUser({ email: 'rehash-b@example.com', name: null, passwordHash: 'keep' });
+    await data.auth.updatePasswordHash(a.id, 'new');
+    expect((await data.auth.findUserById(a.id))!.passwordHash).toBe('new');
+    expect((await data.auth.findUserById(b.id))!.passwordHash).toBe('keep');
+  });
+});

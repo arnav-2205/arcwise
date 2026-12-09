@@ -134,6 +134,13 @@ export class FakeJobStore implements JobStateStore {
       .map(r => this.snapshot(r));
   }
 
+  async findQueued(limit: number): Promise<JobRecord[]> {
+    return [...this.records.values()]
+      .filter(r => r.status === 'queued')
+      .slice(0, limit)
+      .map(r => this.snapshot(r));
+  }
+
   async requeueStale(id: string): Promise<JobRecord | null> {
     const r = this.records.get(id);
     if (!r || r.status !== 'running') return null;

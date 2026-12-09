@@ -46,6 +46,8 @@ export interface JobStateStore {
   findStale(olderThanMs: number): Promise<JobRecord[]>;
   /** running (stale) -> queued so a fresh worker can claim it. */
   requeueStale(id: string): Promise<JobRecord | null>;
+  /** Oldest-first queued jobs, so an in-process queue can re-enqueue them after a restart. */
+  findQueued(limit: number): Promise<JobRecord[]>;
 }
 
 export interface ProgressEvent {

@@ -107,6 +107,10 @@ export function createAuthRepository(db: Db, clock: Clock = () => new Date()): A
       return rows.length;
     },
 
+    async updatePasswordHash(userId, passwordHash) {
+      await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
+    },
+
     async recordAudit(event: AuditEventInput) {
       await db.insert(auditEvents).values({
         userId: event.userId,

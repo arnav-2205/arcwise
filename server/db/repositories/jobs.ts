@@ -6,7 +6,7 @@
  * The worker-facing methods take no userId by contract (a worker is trusted infrastructure). `requestCancel` is user-facing
  * and filters on user_id inside the statement.
  */
-import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Stage } from '../../../lib/types';
 import type { JobRecord, JobStateStore } from '../../contracts/jobs';
 import type { Db } from '../client';
@@ -159,6 +159,16 @@ export function createJobStateStore(db: Db, options: JobStoreOptions = {}): JobS
             or(lt(analyses.heartbeatAt, cutoff), and(isNull(analyses.heartbeatAt), lt(analyses.startedAt, cutoff))),
           ),
         );
+      return rows.map(toJob);
+    },
+
+    async findQueued(limit) {
+      const rows = await db
+        .select(jobColumns)
+        .from(analyses)
+        .where(eq(analyses.status, 'queued'))
+        .orderBy(asc(analyses.createdAt))
+        .limit(Math.max(1, Math.min(limit, 1000)));
       return rows.map(toJob);
     },
 

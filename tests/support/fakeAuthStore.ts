@@ -72,6 +72,9 @@ export class FakeAuthStore implements AuthStore {
   async deleteSession(tokenHash: string): Promise<void> {
     this.sessions.delete(tokenHash);
   }
+  async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
+    for (const u of this.users.values()) if (u.id === userId) u.passwordHash = passwordHash;
+  }
   async deleteAllSessions(userId: string): Promise<number> {
     let n = 0;
     for (const [k, s] of this.sessions) {

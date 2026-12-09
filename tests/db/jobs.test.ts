@@ -158,3 +158,20 @@ describe('statement sizing', () => {
     expect(MAX_PARAMS_PER_STATEMENT).toBeLessThan(65_535 / 2);
   });
 });
+
+describe('findQueued', () => {
+  it('returns only queued jobs, oldest first, honouring the limit', async () => {
+    const { data: d } = await createTestDataLayer({ clock: () => now });
+    const u = await makeUser(d);
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      advance(1000);
+      ids.push(await makeAnalysis(d, u));
+    }
+    await d.jobs.claim(ids[0]!, 'w1'); // running, no longer queued
+    const queued = await d.jobs.findQueued(10);
+    expect(queued.map(j => j.id)).toEqual([ids[1], ids[2]]);
+    expect((await d.jobs.findQueued(1)).map(j => j.id)).toEqual([ids[1]]);
+    await d.close();
+  });
+});
