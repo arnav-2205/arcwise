@@ -16,3 +16,15 @@ Items surfaced by wave-1 agent reports that the lead must act on during integrat
 3. `EvaluationMethod` widened (bca, t, bounded-range-exact) and optional fields added (metricDescription, temperature, repeats, errorRate, warnings). DB columns: store the extras in `details` jsonb or add columns (A2 decision at merge).
 4. Limitations reported by the agent: low power with few discordant pairs (identical candidate with ~4/400 discordant validates ~37% of the time, measured); Monte-Carlo coverage check is binary-only; no multiple-comparison correction across recommendations on the same inputs; a judge call failing twice counts as an error, not a tie.
 5. NOT verified: no real provider or judge call; `httpCaller` exercised with a fake fetch only.
+
+## From A5b-hardening (merged, verified: 552 passed / 9 skipped overall; hardening suite 302 passed / 2 skipped)
+Known and expected: `tsc` shows exactly 2 errors (TS2717/TS2741, `req.user` is `User` in legacy `server/auth.ts` and `UserRecord` in `server/authn`). They disappear when `server/auth.ts` is deleted at integration. Code reading `req.user.login` must migrate (`UserRecord` has no `login`).
+Integration checklist:
+1. `app.set('trust proxy', env.TRUST_PROXY)` (default 0).
+2. `securityHeaders(env)` + `noCors()` globally; `requireSameOrigin({allowedHosts})` on ALL routes including `/auth`.
+3. `limiters.auth` before the auth router; `analysisCreate` on POST analyses; `sseConnectionCap` on the SSE route. Per-process only: inject a Redis store when REDIS_URL is set.
+4. Pass Env limits into `loadGithub(url, branch, {maxFiles,maxMb,maxFileKb,cloneTimeoutSec}, {log})`; ALWAYS call `RepoSource.cleanup()`.
+5. Source errors are now `AppError` (400 invalid, 422 limits/not found, 502 timeout/clone failure). The job layer must treat limit errors as NON-retryable (`JobError(..., false)`).
+6. Add `AuthStore.updatePasswordHash(userId, hash)` to the contract + A2 repo, so `needsRehash` can upgrade hashes on login (currently only new accounts get the stronger cost).
+7. GitHub token persistence is not implemented (AuthStore has no token column): the token is discarded unless `onGithubToken` is passed. Acceptable for now (sign-in only).
+Not verified: no clone from real github.com (tests use local bare repos); OAuth only against a fake fetch; SIGTERM/SIGINT cleanup handlers not unit-tested; throttle and SSE cap are per process; `--filter=blob:limit` is advisory (the live size poll is the real control and can overshoot by one poll interval).
