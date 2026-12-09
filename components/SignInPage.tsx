@@ -14,7 +14,9 @@ export default function SignInPage() {
     const n = p.get('next') ?? '/start';
     setQ({ next: n.startsWith('/') && !n.startsWith('//') ? n : '/start', mode: p.get('mode') === 'login' ? 'login' : 'signup' });
   }, []);
-  useEffect(() => { if (me?.user && q) location.replace(q.next); }, [me, q]);
+  useEffect(() => {
+    if (me?.user && q) location.replace(q.next);
+  }, [me, q]);
   return (
     <>
       <World ghost="ARCWISE" />
@@ -24,7 +26,9 @@ export default function SignInPage() {
           <h1>Your map starts with an account</h1>
           <p className="lede">Create an account once. Your analyses, findings and savings stay private to you.</p>
         </div>
-        <div className="card-surface">{me && q && !me.user ? <SignIn me={me} next={q.next} initialMode={q.mode} /> : <div className="skel" style={{ height: 280 }} />}</div>
+        <div className="card-surface">
+          {me && q && !me.user ? <SignIn me={me} next={q.next} initialMode={q.mode} /> : <div className="skel" style={{ height: 280 }} />}
+        </div>
       </main>
     </>
   );

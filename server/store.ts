@@ -16,9 +16,14 @@ async function init() {
     if (!f.endsWith('.json')) continue;
     try {
       const a = JSON.parse(await readFile(path.join(A_DIR, f), 'utf8')) as Analysis;
-      if (a.status === 'running' || a.status === 'queued') { a.status = 'failed'; a.error = 'The server restarted while this analysis was running. Run it again.'; }
+      if (a.status === 'running' || a.status === 'queued') {
+        a.status = 'failed';
+        a.error = 'The server restarted while this analysis was running. Run it again.';
+      }
       cache.set(a.id, a);
-    } catch { /* skip corrupt file */ }
+    } catch {
+      /* skip corrupt file */
+    }
   }
 }
 const ensure = () => (ready ??= init());
@@ -69,8 +74,11 @@ export async function listAnalyses(ownerId: string): Promise<AnalysisSummary[]> 
 /** Previous finished analysis of the same repo and branch, for change detection. */
 export async function previousAnalysis(ownerId: string, repo: string, branch: string, before: string): Promise<Analysis | null> {
   await ensure();
-  return [...cache.values()].filter(a => a.ownerId === ownerId && a.repo === repo && a.branch === branch && a.status === 'done' && a.createdAt < before)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
+  return (
+    [...cache.values()]
+      .filter(a => a.ownerId === ownerId && a.repo === repo && a.branch === branch && a.status === 'done' && a.createdAt < before)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+  );
 }
 
 /* ---------- source snapshots (secrets already redacted) ---------- */
@@ -79,14 +87,21 @@ export async function saveSources(id: string, files: Map<string, string>) {
   await mkdir(S_DIR, { recursive: true });
   const out: Record<string, string> = {};
   let bytes = 0;
-  for (const [p, t] of files) { if (bytes + t.length > 40_000_000) break; out[p] = t; bytes += t.length; }
+  for (const [p, t] of files) {
+    if (bytes + t.length > 40_000_000) break;
+    out[p] = t;
+    bytes += t.length;
+  }
   await writeJson(path.join(S_DIR, `${id}.json`), out);
 }
 const sourceCache = new Map<string, Record<string, string>>();
 /** Finds a validation report by its id, for the public share link. */
 export async function findValidation(vid: string) {
   await ensure();
-  for (const a of cache.values()) { const v = a.validations.find(x => x.id === vid); if (v) return { a, v }; }
+  for (const a of cache.values()) {
+    const v = a.validations.find(x => x.id === vid);
+    if (v) return { a, v };
+  }
   return null;
 }
 
@@ -94,7 +109,11 @@ export async function getSource(id: string, file: string): Promise<string | null
   if (!/^[a-f0-9-]{1,40}$/i.test(id)) return null;
   let doc = sourceCache.get(id);
   if (!doc) {
-    try { doc = JSON.parse(await readFile(path.join(S_DIR, `${id}.json`), 'utf8')) as Record<string, string>; } catch { return null; }
+    try {
+      doc = JSON.parse(await readFile(path.join(S_DIR, `${id}.json`), 'utf8')) as Record<string, string>;
+    } catch {
+      return null;
+    }
     sourceCache.set(id, doc);
     if (sourceCache.size > 5) sourceCache.delete(sourceCache.keys().next().value!);
   }
@@ -104,13 +123,21 @@ export async function getSource(id: string, file: string): Promise<string | null
 /* ---------- small JSON documents ---------- */
 async function readDoc<T>(name: string, fallback: T): Promise<T> {
   await mkdir(ROOT, { recursive: true });
-  try { return JSON.parse(await readFile(path.join(ROOT, name), 'utf8')) as T; } catch { return fallback; }
+  try {
+    return JSON.parse(await readFile(path.join(ROOT, name), 'utf8')) as T;
+  } catch {
+    return fallback;
+  }
 }
-const writeDoc = async (name: string, data: unknown) => { await mkdir(ROOT, { recursive: true }); await writeJson(path.join(ROOT, name), data); };
+const writeDoc = async (name: string, data: unknown) => {
+  await mkdir(ROOT, { recursive: true });
+  await writeJson(path.join(ROOT, name), data);
+};
 
 export const DEFAULT_SETTINGS: Settings = { currency: 'INR', fxRate: 83.5, fxAsOf: '2025-10-01', defaultDelta: 2 };
 /** Settings per user. */
-export const getSettings = (uid: string | undefined) => readDoc<Record<string, Settings>>('settings.json', {}).then(all => ({ ...DEFAULT_SETTINGS, ...(uid ? all[uid] : undefined) }));
+export const getSettings = (uid: string | undefined) =>
+  readDoc<Record<string, Settings>>('settings.json', {}).then(all => ({ ...DEFAULT_SETTINGS, ...(uid ? all[uid] : undefined) }));
 export async function saveSettings(uid: string, s: Settings) {
   const all = await readDoc<Record<string, Settings>>('settings.json', {});
   all[uid] = s;
@@ -118,21 +145,26 @@ export async function saveSettings(uid: string, s: Settings) {
 }
 
 /** Feedback per repository, used to suppress repeats on later analyses. */
-export const getFeedback = (repo: string) => readDoc<Record<string, Record<string, FeedbackStatus>>>('feedback.json', {}).then(f => f[repo] ?? {});
+export const getFeedback = (repo: string) =>
+  readDoc<Record<string, Record<string, FeedbackStatus>>>('feedback.json', {}).then(f => f[repo] ?? {});
 export async function setFeedback(repo: string, findingId: string, status: FeedbackStatus | null) {
   const all = await readDoc<Record<string, Record<string, FeedbackStatus>>>('feedback.json', {});
   const mine = (all[repo] ??= {});
-  if (status) mine[findingId] = status; else delete mine[findingId];
+  if (status) mine[findingId] = status;
+  else delete mine[findingId];
   await writeDoc('feedback.json', all);
 }
 
 /** Encrypted provider keys per repository, scoped to replay jobs. */
 type KeyDoc = Record<string, Partial<Record<'openai' | 'anthropic', Sealed>>>;
-export const getSealedKey = (repo: string, provider: 'openai' | 'anthropic') => readDoc<KeyDoc>('keys.json', {}).then(k => k[repo]?.[provider] ?? null);
+export const getSealedKey = (repo: string, provider: 'openai' | 'anthropic') =>
+  readDoc<KeyDoc>('keys.json', {}).then(k => k[repo]?.[provider] ?? null);
 export async function saveSealedKey(repo: string, provider: 'openai' | 'anthropic', sealed: Sealed | null) {
   const all = await readDoc<KeyDoc>('keys.json', {});
   const mine = (all[repo] ??= {});
-  if (sealed) mine[provider] = sealed; else delete mine[provider];
+  if (sealed) mine[provider] = sealed;
+  else delete mine[provider];
   await writeDoc('keys.json', all);
 }
-export const keyStatus = (repo: string) => readDoc<KeyDoc>('keys.json', {}).then(k => ({ openai: !!k[repo]?.openai, anthropic: !!k[repo]?.anthropic }));
+export const keyStatus = (repo: string) =>
+  readDoc<KeyDoc>('keys.json', {}).then(k => ({ openai: !!k[repo]?.openai, anthropic: !!k[repo]?.anthropic }));

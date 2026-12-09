@@ -26,4 +26,8 @@ export interface WS {
 }
 
 export const Ctx = createContext<WS | null>(null);
-export const useWS = () => { const v = useContext(Ctx); if (!v) throw new Error('Workspace context missing'); return v; };
+export const useWS = () => {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('Workspace context missing');
+  return v;
+};

@@ -16,7 +16,11 @@ export default function World({ ghost }: { ghost?: string }) {
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, pointerEvents: 'none', background: '#383B34' }}
         />
       </div>
-      {ghost && <div className="ghost-word" aria-hidden>{ghost}</div>}
+      {ghost && (
+        <div className="ghost-word" aria-hidden>
+          {ghost}
+        </div>
+      )}
     </>
   );
 }

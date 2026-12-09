@@ -12,5 +12,10 @@ export function BrandMark({ size = 22 }: { size?: number }) {
 }
 
 export function Brand({ href = '/' }: { href?: string }) {
-  return <Link href={href} className="brand"><BrandMark />Arcwise</Link>;
+  return (
+    <Link href={href} className="brand">
+      <BrandMark />
+      Arcwise
+    </Link>
+  );
 }

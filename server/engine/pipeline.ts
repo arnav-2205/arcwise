@@ -14,17 +14,40 @@ import { detectCallSites, findPrompts } from './tokenwise/detect';
 import { costPerCall, pricingAsOf } from './tokenwise/pricing';
 
 export const STAGES: [Stage['key'], string][] = [
-  ['clone', 'Cloning repository'], ['parse', 'Parsing code'], ['map', 'Mapping structure'],
-  ['explain', 'Explaining modules'], ['risk', 'Scanning for risks'], ['cost', 'Finding AI calls'], ['assemble', 'Assembling the map'],
+  ['clone', 'Cloning repository'],
+  ['parse', 'Parsing code'],
+  ['map', 'Mapping structure'],
+  ['explain', 'Explaining modules'],
+  ['risk', 'Scanning for risks'],
+  ['cost', 'Finding AI calls'],
+  ['assemble', 'Assembling the map'],
 ];
 
 export function newAnalysis(repo: string, branch: string, source: Analysis['source'], ownerId = 'test'): Analysis {
   return {
     // 16 hex chars: not guessable, since ids appear in URLs
-    id: randomUUID().replace(/-/g, '').slice(0, 16), ownerId, repo, branch, commit: '', status: 'queued', createdAt: new Date().toISOString(), source,
+    id: randomUUID().replace(/-/g, '').slice(0, 16),
+    ownerId,
+    repo,
+    branch,
+    commit: '',
+    status: 'queued',
+    createdAt: new Date().toISOString(),
+    source,
     stages: STAGES.map(([key, label]) => ({ key, label, status: 'pending' })),
-    overview: null, graph: null, findings: [], feedback: {}, callSites: [], recommendations: [], validations: [], ledger: [], usageImports: [],
-    pricingAsOf: pricingAsOf(), llm: { used: false, estimatedTokens: 0, inputTokens: 0, outputTokens: 0, costUsd: null }, changes: null, warnings: [],
+    overview: null,
+    graph: null,
+    findings: [],
+    feedback: {},
+    callSites: [],
+    recommendations: [],
+    validations: [],
+    ledger: [],
+    usageImports: [],
+    pricingAsOf: pricingAsOf(),
+    llm: { used: false, estimatedTokens: 0, inputTokens: 0, outputTokens: 0, costUsd: null },
+    changes: null,
+    warnings: [],
   };
 }
 
@@ -45,17 +68,22 @@ export async function runPipeline(a: Analysis, deps: PipelineDeps): Promise<void
   const llm = deps.llm ?? llmFromEnv();
   const usage = { inputTokens: 0, outputTokens: 0 };
   const stage = (k: Stage['key']) => a.stages.find(s => s.key === k)!;
-  const start = async (k: Stage['key']) => { Object.assign(stage(k), { status: 'running', startedAt: Date.now() }); deps.emit(); };
+  const start = async (k: Stage['key']) => {
+    Object.assign(stage(k), { status: 'running', startedAt: Date.now() });
+    deps.emit();
+  };
   const finish = async (k: Stage['key'], count?: string, status: Stage['status'] = 'done') => {
     Object.assign(stage(k), { status, count, endedAt: Date.now() });
-    await deps.save(a); deps.emit();
+    await deps.save(a);
+    deps.emit();
   };
   a.status = 'running';
   let src: RepoSource | null = null;
   try {
     await start('clone');
     src = await deps.load();
-    a.commit = src.commit; a.branch = src.branch;
+    a.commit = src.commit;
+    a.branch = src.branch;
     await finish('clone', `${src.files.length.toLocaleString()} code files`);
 
     await start('parse');
@@ -77,8 +105,10 @@ export async function runPipeline(a: Analysis, deps: PipelineDeps): Promise<void
     for (const n of structure.nodes) langs.set(n.language, (langs.get(n.language) ?? 0) + 1);
     a.overview = {
       description: structureOverview(a.repo, structure.nodes, frameworks, sites.length),
-      languages: [...langs].map(([name, files]) => ({ name, files })).sort((x, y) => y.files - x.files), frameworks,
-      fileCount: structure.nodes.length, loc: structure.nodes.reduce((s, n) => s + n.loc, 0),
+      languages: [...langs].map(([name, files]) => ({ name, files })).sort((x, y) => y.files - x.files),
+      frameworks,
+      fileCount: structure.nodes.length,
+      loc: structure.nodes.reduce((s, n) => s + n.loc, 0),
     };
     a.graph = { nodes: structure.nodes, edges: structure.edges, flows: structureFlows(structure.nodes, structure.edges) };
     if (deps.previous?.graph) {
@@ -99,15 +129,38 @@ export async function runPipeline(a: Analysis, deps: PipelineDeps): Promise<void
 
     const explain = async () => {
       await start('explain');
-      if (!llm.available) { await finish('explain', 'from code structure (no LLM key set)', 'skipped'); return; }
+      if (!llm.available) {
+        await finish('explain', 'from code structure (no LLM key set)', 'skipped');
+        return;
+      }
       // Incremental: reuse summaries for files whose content did not change
       const prev = new Map((deps.previous?.graph?.nodes ?? []).map(n => [n.id, n]));
-      const todo = a.graph!.nodes.filter(n => { const p = prev.get(n.id); if (p && p.hash === n.hash && p.summarySource === 'llm') { n.summary = p.summary; n.plain = p.plain; n.summarySource = 'llm'; return false; } return true; });
+      const todo = a.graph!.nodes.filter(n => {
+        const p = prev.get(n.id);
+        if (p && p.hash === n.hash && p.summarySource === 'llm') {
+          n.summary = p.summary;
+          n.plain = p.plain;
+          n.summarySource = 'llm';
+          return false;
+        }
+        return true;
+      });
       a.llm.estimatedTokens = estimateExplainTokens(todo, fileText, deps.maxLlmFiles ?? 300);
       stage('explain').count = `about ${Math.round(a.llm.estimatedTokens / 1000)}k tokens estimated`;
       deps.emit();
-      const r = await llmExplain({ llm, usage, repo: a.repo, nodes: todo, edges: a.graph!.edges, files: fileText, maxFiles: deps.maxLlmFiles ?? 300,
-        onProgress: (d, t) => { stage('explain').count = `${d} of ${t} files`; deps.emit(); } });
+      const r = await llmExplain({
+        llm,
+        usage,
+        repo: a.repo,
+        nodes: todo,
+        edges: a.graph!.edges,
+        files: fileText,
+        maxFiles: deps.maxLlmFiles ?? 300,
+        onProgress: (d, t) => {
+          stage('explain').count = `${d} of ${t} files`;
+          deps.emit();
+        },
+      });
       if (r.description) a.overview!.description = r.description;
       if (r.flows) a.graph!.flows = r.flows;
       a.llm.used = true;
@@ -137,7 +190,8 @@ export async function runPipeline(a: Analysis, deps: PipelineDeps): Promise<void
       // dedupe by id, then verify every citation
       const unique = [...new Map(all.map(f => [f.id, f])).values()];
       const { kept, dropped } = verifyFindings(unique, fileText);
-      if (dropped) a.warnings.push(`${dropped} finding${dropped > 1 ? 's were' : ' was'} dropped because the cited lines did not match the code.`);
+      if (dropped)
+        a.warnings.push(`${dropped} finding${dropped > 1 ? 's were' : ' was'} dropped because the cited lines did not match the code.`);
       a.findings = kept;
       a.feedback = Object.fromEntries(Object.entries(deps.feedback ?? {}).filter(([id]) => kept.some(f => f.id === id)));
       await finish('risk', `${kept.length} finding${kept.length === 1 ? '' : 's'}`);
@@ -154,7 +208,8 @@ export async function runPipeline(a: Analysis, deps: PipelineDeps): Promise<void
 
     await start('assemble');
     validateGraph(a);
-    a.llm.inputTokens = usage.inputTokens; a.llm.outputTokens = usage.outputTokens;
+    a.llm.inputTokens = usage.inputTokens;
+    a.llm.outputTokens = usage.outputTokens;
     const deep = llm.modelFor('deep');
     a.llm.costUsd = a.llm.used && deep ? costPerCall(deep, usage.inputTokens, usage.outputTokens) : a.llm.used ? null : 0;
     a.status = 'done';
@@ -163,7 +218,8 @@ export async function runPipeline(a: Analysis, deps: PipelineDeps): Promise<void
     a.status = 'failed';
     a.error = (e as Error).message;
     for (const s of a.stages) if (s.status === 'running') s.status = 'failed';
-    await deps.save(a); deps.emit();
+    await deps.save(a);
+    deps.emit();
   } finally {
     await src?.cleanup();
   }

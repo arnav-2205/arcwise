@@ -12,8 +12,18 @@ export default function ThemeSwitch({ compact = false }: { compact?: boolean }) 
   useEffect(() => setT(getTheme()), []);
   const Icon = t === 'light' ? Sun : t === 'dark' ? Moon : Monitor;
   return (
-    <button className={compact ? 'nav-row' : 'btn btn-quiet btn-sm'} onClick={() => { const n = NEXT[t]; setTheme(n); setT(n); }} title={LABEL[t]} aria-label={LABEL[t]}>
-      <Icon className="icon" aria-hidden />{compact ? <span className="hide-collapsed">{LABEL[t]}</span> : null}
+    <button
+      className={compact ? 'nav-row' : 'btn btn-quiet btn-sm'}
+      onClick={() => {
+        const n = NEXT[t];
+        setTheme(n);
+        setT(n);
+      }}
+      title={LABEL[t]}
+      aria-label={LABEL[t]}
+    >
+      <Icon className="icon" aria-hidden />
+      {compact ? <span className="hide-collapsed">{LABEL[t]}</span> : null}
     </button>
   );
 }

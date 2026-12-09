@@ -18,7 +18,13 @@ export const PRICES = table.models as Record<string, ModelPrice>;
 export function priceFor(model: string): { id: string; price: ModelPrice } | null {
   if (!model || model === 'dynamic') return null;
   // OpenRouter-style ids ("openai/gpt-4o", "anthropic/claude-3.5-sonnet:free") map to the base model.
-  const m = model.toLowerCase().replace(/^models\//, '').replace(/^[a-z0-9-]+\//, '').replace(/:[a-z-]+$/, '').replace(/-latest$/, '').replace(/^(claude-\d)\.(\d)/, '$1-$2');
+  const m = model
+    .toLowerCase()
+    .replace(/^models\//, '')
+    .replace(/^[a-z0-9-]+\//, '')
+    .replace(/:[a-z-]+$/, '')
+    .replace(/-latest$/, '')
+    .replace(/^(claude-\d)\.(\d)/, '$1-$2');
   if (PRICES[m]) return { id: m, price: PRICES[m] };
   const noDate = m.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '');
   if (PRICES[noDate]) return { id: noDate, price: PRICES[noDate] };
@@ -41,7 +47,9 @@ export function monthlyCost(model: string, calls: number, inputTokens: number, o
 
 /** The oldest "checked" date across the table, shown in the UI as the pricing as-of date. */
 export function pricingAsOf(): string {
-  return Object.values(PRICES).map(p => p.checked).sort()[0];
+  return Object.values(PRICES)
+    .map(p => p.checked)
+    .sort()[0];
 }
 
 export function stalePrices(today = new Date(), maxAgeDays = 30): string[] {

@@ -18,7 +18,12 @@ function pump() {
   while (running < CONCURRENCY && queue.length) {
     const job = queue.shift()!;
     running++;
-    job().catch(e => console.error('[job]', e)).finally(() => { running--; pump(); });
+    job()
+      .catch(e => console.error('[job]', e))
+      .finally(() => {
+        running--;
+        pump();
+      });
   }
 }
 

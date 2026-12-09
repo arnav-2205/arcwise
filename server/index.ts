@@ -5,7 +5,11 @@ import next from 'next';
 import { authRouter } from './auth';
 import { apiRouter } from './routes';
 
-try { process.loadEnvFile('.env'); } catch { /* .env is optional */ }
+try {
+  process.loadEnvFile('.env');
+} catch {
+  /* .env is optional */
+}
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = Number(process.env.PORT ?? 3000);
@@ -23,7 +27,9 @@ server.use((_req, res, nextFn) => {
   nextFn();
 });
 // The homepage is the authored Sylva world carrying Arcwise content, served as-is.
-server.get('/', (_req, res) => { res.sendFile(path.resolve('public/landing-pages/arcwise-home.html')); });
+server.get('/', (_req, res) => {
+  res.sendFile(path.resolve('public/landing-pages/arcwise-home.html'));
+});
 server.use('/auth', authRouter());
 server.use('/api', apiRouter());
 server.use((req, res) => handle(req, res));

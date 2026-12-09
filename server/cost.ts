@@ -12,8 +12,11 @@ export function recomputeCost(a: Analysis, fileText: (p: string) => string | und
     const prev = old.get(`${r.siteId}|${r.kind}`);
     if (!prev) return r;
     return {
-      ...r, id: prev.id, status: prev.status, validationId: prev.validationId,
-      candidate: prev.candidate?.systemPrompt ? { ...r.candidate, ...prev.candidate } : r.candidate ?? prev.candidate,
+      ...r,
+      id: prev.id,
+      status: prev.status,
+      validationId: prev.validationId,
+      candidate: prev.candidate?.systemPrompt ? { ...r.candidate, ...prev.candidate } : (r.candidate ?? prev.candidate),
       replayable: prev.replayable || r.replayable,
       change: prev.change, // the diff was built from the source, which is deleted after the analysis
       saving: prev.kind === 'prompt-bloat' && prev.candidate?.systemPrompt ? prev.saving : r.saving,
@@ -24,7 +27,10 @@ export function recomputeCost(a: Analysis, fileText: (p: string) => string | und
   // Ids must stay unique
   const used = new Set<string>();
   let n = Math.max(0, ...merged.map(r => Number(r.id.slice(1)) || 0));
-  for (const r of merged) { if (used.has(r.id)) r.id = `R${++n}`; used.add(r.id); }
+  for (const r of merged) {
+    if (used.has(r.id)) r.id = `R${++n}`;
+    used.add(r.id);
+  }
   a.recommendations = merged;
   for (const s of a.callSites) s.quality = siteQuality(s, a.recommendations);
 }

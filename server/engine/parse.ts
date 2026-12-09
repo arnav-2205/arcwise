@@ -8,8 +8,10 @@ import type { SourceFile } from './source';
 import { indentOf, lineIndex, matchBracket } from './text';
 
 const JS_FN_DECL = /^[ \t]*(export\s+)?(?:default\s+)?(async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[(<]/gm;
-const JS_FN_ARROW = /^[ \t]*(export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(async\s+)?(?:function\b|(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=>)/gm;
-const JS_METHOD = /^[ \t]+(?:public\s+|private\s+|protected\s+|static\s+)*(async\s+)?([A-Za-z_$][\w$]*)\s*\([^)\n]*\)\s*(?::\s*[^{\n]+)?\{/gm;
+const JS_FN_ARROW =
+  /^[ \t]*(export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(async\s+)?(?:function\b|(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=>)/gm;
+const JS_METHOD =
+  /^[ \t]+(?:public\s+|private\s+|protected\s+|static\s+)*(async\s+)?([A-Za-z_$][\w$]*)\s*\([^)\n]*\)\s*(?::\s*[^{\n]+)?\{/gm;
 const NOT_METHOD = new Set(['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'constructor', 'else', 'with', 'do']);
 const PY_DEF = /^([ \t]*)(async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gm;
 
@@ -54,16 +56,31 @@ function bodyEnd(text: string, at: number): number {
   if (paren < 0 || paren - at > 300) return at;
   const pEnd = matchBracket(text, paren);
   if (pEnd < 0) return at;
-  let i = pEnd, angle = 0;
+  let i = pEnd,
+    angle = 0;
   while (i < text.length && i - pEnd < 400) {
     const c = text[i];
-    if (c === '=' && text[i + 1] === '>') { i += 2; while (/\s/.test(text[i] ?? '')) i++; if (text[i] !== '{') { const semi = text.indexOf(';', i); const nl = text.indexOf('\n', i); return Math.max(i, Math.min(semi < 0 ? text.length : semi, nl < 0 ? text.length : nl)); } continue; }
+    if (c === '=' && text[i + 1] === '>') {
+      i += 2;
+      while (/\s/.test(text[i] ?? '')) i++;
+      if (text[i] !== '{') {
+        const semi = text.indexOf(';', i);
+        const nl = text.indexOf('\n', i);
+        return Math.max(i, Math.min(semi < 0 ? text.length : semi, nl < 0 ? text.length : nl));
+      }
+      continue;
+    }
     if (c === '<') angle++;
     else if (c === '>') angle = Math.max(0, angle - 1);
     else if (c === '{' && angle === 0) {
       // a type literal right after ':' is a return type, not the body
       const before = text.slice(pEnd, i).trim();
-      if (before.endsWith(':')) { const e = matchBracket(text, i); if (e < 0) return at; i = e; continue; }
+      if (before.endsWith(':')) {
+        const e = matchBracket(text, i);
+        if (e < 0) return at;
+        i = e;
+        continue;
+      }
       const e = matchBracket(text, i);
       return e < 0 ? at : e - 1;
     } else if (c === ';') return i;
@@ -79,7 +96,11 @@ export function enclosingFunction(fns: FunctionInfo[], line: number): FunctionIn
   return best;
 }
 
-export interface ImportInfo { spec: string; names: string[]; line: number }
+export interface ImportInfo {
+  spec: string;
+  names: string[];
+  line: number;
+}
 
 export function extractImports(file: SourceFile): ImportInfo[] {
   const { text } = file;
@@ -87,16 +108,27 @@ export function extractImports(file: SourceFile): ImportInfo[] {
   const out: ImportInfo[] = [];
   if (file.language === 'Python') {
     for (const m of text.matchAll(/^[ \t]*from\s+(\.*[\w.]*)\s+import\s+\(?([\w*, \t\n]+?)\)?\s*$/gm))
-      out.push({ spec: m[1], names: m[2].split(',').map(s => s.trim().split(/\s+as\s+/)[0]).filter(Boolean), line: idx.lineOf(m.index!) });
-    for (const m of text.matchAll(/^[ \t]*import\s+([\w.]+)(?:\s+as\s+\w+)?\s*$/gm)) out.push({ spec: m[1], names: [], line: idx.lineOf(m.index!) });
+      out.push({
+        spec: m[1],
+        names: m[2]
+          .split(',')
+          .map(s => s.trim().split(/\s+as\s+/)[0])
+          .filter(Boolean),
+        line: idx.lineOf(m.index!),
+      });
+    for (const m of text.matchAll(/^[ \t]*import\s+([\w.]+)(?:\s+as\s+\w+)?\s*$/gm))
+      out.push({ spec: m[1], names: [], line: idx.lineOf(m.index!) });
     return out;
   }
   for (const m of text.matchAll(/(?:^|[\s;])(?:import|export)\s+(?:type\s+)?([\s\S]*?)\s*from\s*['"]([^'"\n]+)['"]/g)) {
-    const names = [...m[1].matchAll(/([A-Za-z_$][\w$]*)(?:\s+as\s+[A-Za-z_$][\w$]*)?/g)].map(x => x[1]).filter(n => n !== 'type' && n !== 'as');
+    const names = [...m[1].matchAll(/([A-Za-z_$][\w$]*)(?:\s+as\s+[A-Za-z_$][\w$]*)?/g)]
+      .map(x => x[1])
+      .filter(n => n !== 'type' && n !== 'as');
     out.push({ spec: m[2], names, line: idx.lineOf(m.index! + m[0].indexOf(m[2])) });
   }
   for (const m of text.matchAll(/^[ \t]*import\s+['"]([^'"\n]+)['"]/gm)) out.push({ spec: m[1], names: [], line: idx.lineOf(m.index!) });
-  for (const m of text.matchAll(/(?:require|import)\(\s*['"]([^'"\n]+)['"]\s*\)/g)) out.push({ spec: m[1], names: [], line: idx.lineOf(m.index!) });
+  for (const m of text.matchAll(/(?:require|import)\(\s*['"]([^'"\n]+)['"]\s*\)/g))
+    out.push({ spec: m[1], names: [], line: idx.lineOf(m.index!) });
   return out;
 }
 
@@ -138,9 +170,67 @@ export function packageOf(spec: string, language: string): string | null {
   return spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
 }
 
-const LLM_PKGS = new Set(['openai', '@anthropic-ai/sdk', 'anthropic', '@google/genai', '@google/generative-ai', 'google', 'ai', '@ai-sdk/openai', '@ai-sdk/anthropic', '@ai-sdk/google', 'langchain', '@langchain/openai', '@langchain/anthropic', '@langchain/core', 'langchain_openai', 'langchain_anthropic', 'litellm', 'cohere', 'mistralai', 'groq']);
-const DB_PKGS = new Set(['pg', 'postgres', 'mysql', 'mysql2', 'sqlite3', 'better-sqlite3', 'mongoose', 'mongodb', 'prisma', '@prisma/client', 'drizzle-orm', 'typeorm', 'sequelize', 'knex', 'redis', 'ioredis', 'sqlalchemy', 'psycopg', 'psycopg2', 'pymongo', 'asyncpg', 'bullmq', '@supabase/supabase-js', 'supabase', 'django']);
-const NET_PKGS = new Set(['axios', 'node-fetch', 'got', 'undici', 'requests', 'httpx', 'aiohttp', 'stripe', 'nodemailer', '@sendgrid/mail']);
+const LLM_PKGS = new Set([
+  'openai',
+  '@anthropic-ai/sdk',
+  'anthropic',
+  '@google/genai',
+  '@google/generative-ai',
+  'google',
+  'ai',
+  '@ai-sdk/openai',
+  '@ai-sdk/anthropic',
+  '@ai-sdk/google',
+  'langchain',
+  '@langchain/openai',
+  '@langchain/anthropic',
+  '@langchain/core',
+  'langchain_openai',
+  'langchain_anthropic',
+  'litellm',
+  'cohere',
+  'mistralai',
+  'groq',
+]);
+const DB_PKGS = new Set([
+  'pg',
+  'postgres',
+  'mysql',
+  'mysql2',
+  'sqlite3',
+  'better-sqlite3',
+  'mongoose',
+  'mongodb',
+  'prisma',
+  '@prisma/client',
+  'drizzle-orm',
+  'typeorm',
+  'sequelize',
+  'knex',
+  'redis',
+  'ioredis',
+  'sqlalchemy',
+  'psycopg',
+  'psycopg2',
+  'pymongo',
+  'asyncpg',
+  'bullmq',
+  '@supabase/supabase-js',
+  'supabase',
+  'django',
+]);
+const NET_PKGS = new Set([
+  'axios',
+  'node-fetch',
+  'got',
+  'undici',
+  'requests',
+  'httpx',
+  'aiohttp',
+  'stripe',
+  'nodemailer',
+  '@sendgrid/mail',
+]);
 const FS_PKGS = new Set(['fs', 'fs/promises', 'node:fs', 'node:fs/promises', 'pathlib', 'shutil']);
 
 export function sideEffectsOf(file: SourceFile, pkgs: string[]): SideEffect[] {
@@ -152,7 +242,12 @@ export function sideEffectsOf(file: SourceFile, pkgs: string[]): SideEffect[] {
     if (FS_PKGS.has(p)) fx.add('filesystem');
   }
   if (/\bfetch\s*\(/.test(file.text)) fx.add('network');
-  if (/\b(OPENROUTER|OPENAI|ANTHROPIC|GROQ|GEMINI|GOOGLE_GENERATIVE_AI|MISTRAL|DEEPSEEK|TOGETHER|XAI)_API_KEY\b|openrouter\.ai\/api/.test(file.text)) fx.add('llm');
+  if (
+    /\b(OPENROUTER|OPENAI|ANTHROPIC|GROQ|GEMINI|GOOGLE_GENERATIVE_AI|MISTRAL|DEEPSEEK|TOGETHER|XAI)_API_KEY\b|openrouter\.ai\/api/.test(
+      file.text,
+    )
+  )
+    fx.add('llm');
   if (file.language === 'Python' && /\bopen\s*\([^)]*['"][wa]/.test(file.text)) fx.add('filesystem');
   if (/\b(SELECT|INSERT INTO|UPDATE|DELETE FROM)\b/.test(file.text)) fx.add('database');
   return [...fx];
@@ -162,8 +257,17 @@ export function layerOf(file: SourceFile, fx: SideEffect[], hasAiCalls: boolean)
   const p = file.path.toLowerCase();
   if (hasAiCalls) return 'ai';
   if (/(^|\/)(config|settings|constants?|env)(\.|\/)/.test(p)) return 'config';
-  if (/(^|\/)(db|database|models?|repositor(y|ies)|schema|schemas|migrations?|prisma|stores?|cache|queues?|dao|entities|persistence)(\/|\.)/.test(p)) return 'data';
-  if (/(^|\/)(app|pages|routes?|routers?|api|components|views|controllers?|handlers?|ui|screens|cli|endpoints|web)(\/|\.)/.test(p) || /\.(tsx|jsx)$/.test(p)) return 'interface';
+  if (
+    /(^|\/)(db|database|models?|repositor(y|ies)|schema|schemas|migrations?|prisma|stores?|cache|queues?|dao|entities|persistence)(\/|\.)/.test(
+      p,
+    )
+  )
+    return 'data';
+  if (
+    /(^|\/)(app|pages|routes?|routers?|api|components|views|controllers?|handlers?|ui|screens|cli|endpoints|web)(\/|\.)/.test(p) ||
+    /\.(tsx|jsx)$/.test(p)
+  )
+    return 'interface';
   if (file.language === 'Python' && /@(app|router|bp|blueprint)\.(get|post|put|patch|delete|route)\(/.test(file.text)) return 'interface';
   return 'service';
 }
@@ -195,15 +299,27 @@ export function buildStructure(files: SourceFile[]): Structure {
   for (const f of code) {
     const fx = sideEffectsOf(f, packages.get(f.path)!);
     nodes.push({
-      id: f.path, name: path.posix.basename(f.path), file: f.path, language: f.language, layer: 'service',
-      loc: f.text.split('\n').length, functions: functions.get(f.path)!, sideEffects: fx, summary: '', plain: '', summarySource: 'structure',
+      id: f.path,
+      name: path.posix.basename(f.path),
+      file: f.path,
+      language: f.language,
+      layer: 'service',
+      loc: f.text.split('\n').length,
+      functions: functions.get(f.path)!,
+      sideEffects: fx,
+      summary: '',
+      plain: '',
+      summarySource: 'structure',
       hash: createHash('sha1').update(f.text).digest('hex').slice(0, 16),
     });
     for (const imp of imports.get(f.path)!) {
       const to = resolveImport(f.path, imp.spec, f.language, known);
       if (to && to !== f.path && !files.find(x => x.path === to)?.isTest) {
         const key = f.path + '>' + to;
-        if (!edgeSet.has(key)) { edgeSet.add(key); edges.push({ from: f.path, to, type: 'imports' }); }
+        if (!edgeSet.has(key)) {
+          edgeSet.add(key);
+          edges.push({ from: f.path, to, type: 'imports' });
+        }
       }
     }
   }

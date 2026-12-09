@@ -4,11 +4,27 @@ import { z } from 'zod';
 import type { CallSite, Recommendation, ValidationReport } from '../../../lib/types';
 import { completeJson, type Llm, type LlmUsage } from '../llm';
 import { costPerCall } from '../tokenwise/pricing';
-import { assertionScore, classificationDiff, detectTaskType, extractionDiff, judgeDiff, structuredDiff, type Assertion, type TaskType } from './scoring';
+import {
+  assertionScore,
+  classificationDiff,
+  detectTaskType,
+  extractionDiff,
+  judgeDiff,
+  structuredDiff,
+  type Assertion,
+  type TaskType,
+} from './scoring';
 import { bootstrapMeanCI, gateDecision } from './stats';
 
-export interface ReplayInput { input: string; label?: string }
-export interface CallResult { text: string; inputTokens: number; outputTokens: number }
+export interface ReplayInput {
+  input: string;
+  label?: string;
+}
+export interface CallResult {
+  text: string;
+  inputTokens: number;
+  outputTokens: number;
+}
 export type ModelCaller = (req: { model: string; system: string | null; input: string; maxTokens: number }) => Promise<CallResult>;
 
 export const MIN_INPUTS = 50;
@@ -27,21 +43,42 @@ export function httpCaller(provider: 'openai' | 'anthropic', apiKey: string, fet
       try {
         if (provider === 'openai') {
           const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
-            method: 'POST', signal: AbortSignal.timeout(60_000),
+            method: 'POST',
+            signal: AbortSignal.timeout(60_000),
             headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({ model, max_tokens: maxTokens, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: input }] }),
+            body: JSON.stringify({
+              model,
+              max_tokens: maxTokens,
+              messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: input }],
+            }),
           });
           if (!res.ok) throw new Error(`OpenAI answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-          const j = await res.json() as { choices: { message: { content: string } }[]; usage: { prompt_tokens: number; completion_tokens: number } };
-          return { text: j.choices[0]?.message?.content ?? '', inputTokens: j.usage.prompt_tokens, outputTokens: j.usage.completion_tokens };
+          const j = (await res.json()) as {
+            choices: { message: { content: string } }[];
+            usage: { prompt_tokens: number; completion_tokens: number };
+          };
+          return {
+            text: j.choices[0]?.message?.content ?? '',
+            inputTokens: j.usage.prompt_tokens,
+            outputTokens: j.usage.completion_tokens,
+          };
         }
         const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
-          method: 'POST', signal: AbortSignal.timeout(60_000),
+          method: 'POST',
+          signal: AbortSignal.timeout(60_000),
           headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-          body: JSON.stringify({ model, max_tokens: maxTokens, ...(system ? { system } : {}), messages: [{ role: 'user', content: input }] }),
+          body: JSON.stringify({
+            model,
+            max_tokens: maxTokens,
+            ...(system ? { system } : {}),
+            messages: [{ role: 'user', content: input }],
+          }),
         });
         if (!res.ok) throw new Error(`Anthropic answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-        const j = await res.json() as { content: { type: string; text?: string }[]; usage: { input_tokens: number; output_tokens: number } };
+        const j = (await res.json()) as {
+          content: { type: string; text?: string }[];
+          usage: { input_tokens: number; output_tokens: number };
+        };
         return { text: j.content.map(c => c.text ?? '').join(''), inputTokens: j.usage.input_tokens, outputTokens: j.usage.output_tokens };
       } catch (e) {
         if (attempt >= 2 || /\b(400|401|403|404)\b/.test(String(e))) throw e;
@@ -62,23 +99,42 @@ export function candidateOf(site: CallSite, rec: Recommendation) {
 export function estimateReplayCost(site: CallSite, rec: Recommendation, n: number): number {
   const cand = candidateOf(site, rec);
   const candIn = site.inputTokens - (site.systemPrompt?.tokens ?? 0) + Math.ceil((cand.system ?? '').length / 4);
-  return n * ((costPerCall(site.model, site.inputTokens, site.outputTokens) ?? 0) + (costPerCall(cand.model, candIn, site.outputTokens) ?? 0));
+  return (
+    n * ((costPerCall(site.model, site.inputTokens, site.outputTokens) ?? 0) + (costPerCall(cand.model, candIn, site.outputTokens) ?? 0))
+  );
 }
 
 async function pool<T, R>(items: T[], limit: number, fn: (t: T, i: number) => Promise<R>): Promise<(R | Error)[]> {
   const out: (R | Error)[] = new Array(items.length);
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) { const i = next++; try { out[i] = await fn(items[i], i); } catch (e) { out[i] = e as Error; } }
-  }));
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        try {
+          out[i] = await fn(items[i], i);
+        } catch (e) {
+          out[i] = e as Error;
+        }
+      }
+    }),
+  );
   return out;
 }
 
 const Verdict = z.object({ better: z.enum(['A', 'B', 'tie']) });
 
 export async function runReplay(opts: {
-  site: CallSite; rec: Recommendation; inputs: ReplayInput[]; inputsSource: 'uploaded' | 'synthetic';
-  caller: ModelCaller; delta: number; assertions?: Assertion[]; taskType?: TaskType; judge?: Llm; judgeUsage?: LlmUsage;
+  site: CallSite;
+  rec: Recommendation;
+  inputs: ReplayInput[];
+  inputsSource: 'uploaded' | 'synthetic';
+  caller: ModelCaller;
+  delta: number;
+  assertions?: Assertion[];
+  taskType?: TaskType;
+  judge?: Llm;
+  judgeUsage?: LlmUsage;
   onProgress?: (done: number, total: number) => void;
 }): Promise<ValidationReport> {
   const { site, rec, inputs, caller } = opts;
@@ -109,7 +165,9 @@ export async function runReplay(opts: {
     scoring = `User assertions (${opts.assertions.length})`;
   } else if (task === 'classification') {
     diffs = ok.map(p => classificationDiff(p.b.text, p.c.text, p.inp.label));
-    scoring = ok.some(p => p.inp.label != null) ? 'Classification accuracy against your labels' : 'Classification agreement with the current version';
+    scoring = ok.some(p => p.inp.label != null)
+      ? 'Classification accuracy against your labels'
+      : 'Classification agreement with the current version';
   } else if (task === 'structured') {
     diffs = ok.map(p => structuredDiff(p.b.text, p.c.text));
     scoring = 'Structured output: valid JSON and exact match per field';
@@ -118,11 +176,19 @@ export async function runReplay(opts: {
     scoring = 'Extraction F1';
   } else if (opts.judge?.available) {
     const usage = opts.judgeUsage ?? { inputTokens: 0, outputTokens: 0 };
-    const ask = (input: string, a: string, b: string) => completeJson(opts.judge!, {
-      tier: 'deep', maxTokens: 50,
-      system: 'You compare two answers to the same request. Judge correctness, completeness and following the instructions. Length alone is not quality. Reply with JSON {"better":"A"|"B"|"tie"}.',
-      user: `<repository>\nRequest:\n${input}\n\nAnswer A:\n${a}\n\nAnswer B:\n${b}\n</repository>`,
-    }, Verdict, usage);
+    const ask = (input: string, a: string, b: string) =>
+      completeJson(
+        opts.judge!,
+        {
+          tier: 'deep',
+          maxTokens: 50,
+          system:
+            'You compare two answers to the same request. Judge correctness, completeness and following the instructions. Length alone is not quality. Reply with JSON {"better":"A"|"B"|"tie"}.',
+          user: `<repository>\nRequest:\n${input}\n\nAnswer A:\n${a}\n\nAnswer B:\n${b}\n</repository>`,
+        },
+        Verdict,
+        usage,
+      );
     const verdicts = await pool(ok, 4, async p => {
       const r1 = await ask(p.inp.input, p.b.text, p.c.text);
       const r2 = await ask(p.inp.input, p.c.text, p.b.text);
@@ -143,12 +209,27 @@ export async function runReplay(opts: {
   const candCost = costPerCall(cand.model, avg(ok.map(p => p.c.inputTokens)), avg(ok.map(p => p.c.outputTokens))) ?? 0;
   const order = diffs.map((d, i) => [d, i] as const).sort((a, b) => a[0] - b[0]);
   const examples = (passed ? order.slice(0, 3).concat(order.slice(-2)) : order.slice(0, 5)).map(([d, i]) => ({
-    input: ok[i].inp.input.slice(0, 400), baseline: ok[i].b.text.slice(0, 400), candidate: ok[i].c.text.slice(0, 400), score: d,
+    input: ok[i].inp.input.slice(0, 400),
+    baseline: ok[i].b.text.slice(0, 400),
+    candidate: ok[i].c.text.slice(0, 400),
+    score: d,
   }));
   return {
-    id: randomUUID(), recId: rec.id, siteId: site.id, createdAt: new Date().toISOString(), inputsSource: opts.inputsSource,
-    n: ok.length, scoring, baseline: { model: site.model, costPerCall: baseCost }, candidate: { model: cand.model, costPerCall: candCost },
-    meanDiff: mean, ci, delta: opts.delta, passed, examples, errors,
+    id: randomUUID(),
+    recId: rec.id,
+    siteId: site.id,
+    createdAt: new Date().toISOString(),
+    inputsSource: opts.inputsSource,
+    n: ok.length,
+    scoring,
+    baseline: { model: site.model, costPerCall: baseCost },
+    candidate: { model: cand.model, costPerCall: candCost },
+    meanDiff: mean,
+    ci,
+    delta: opts.delta,
+    passed,
+    examples,
+    errors,
     monthlySaving: Math.max(0, (baseCost - candCost) * site.callsPerMonth),
   };
 }
@@ -157,14 +238,22 @@ const Synthetic = z.object({ inputs: z.array(z.string().min(1)).min(1) });
 
 /** Synthetic test inputs from the prompt and calling code. Always labelled "synthetic" in reports. */
 export async function syntheticInputs(llm: Llm, usage: LlmUsage, site: CallSite, n = TARGET_INPUTS): Promise<ReplayInput[]> {
-  if (!llm.available) throw new Error('Synthetic inputs need ANTHROPIC_API_KEY and model ids on the server. Upload a JSONL file of real inputs instead.');
+  if (!llm.available)
+    throw new Error('Synthetic inputs need ANTHROPIC_API_KEY and model ids on the server. Upload a JSONL file of real inputs instead.');
   const out: string[] = [];
   for (let round = 0; out.length < n && round < Math.ceil(n / 40) + 2; round++) {
-    const r = await completeJson(llm, {
-      tier: 'deep', maxTokens: 6000,
-      system: 'You write realistic, varied user messages that a production system would receive, including edge cases and messy real-world phrasing. Reply with JSON {"inputs":["..."]}.',
-      user: `<repository>\nSystem prompt of the call:\n${(site.systemPrompt?.text ?? '(none found)').slice(0, 12000)}\nFunction: ${site.fn} in ${site.file}\n</repository>\nWrite 40 different user messages this call would receive.`,
-    }, Synthetic, usage);
+    const r = await completeJson(
+      llm,
+      {
+        tier: 'deep',
+        maxTokens: 6000,
+        system:
+          'You write realistic, varied user messages that a production system would receive, including edge cases and messy real-world phrasing. Reply with JSON {"inputs":["..."]}.',
+        user: `<repository>\nSystem prompt of the call:\n${(site.systemPrompt?.text ?? '(none found)').slice(0, 12000)}\nFunction: ${site.fn} in ${site.file}\n</repository>\nWrite 40 different user messages this call would receive.`,
+      },
+      Synthetic,
+      usage,
+    );
     out.push(...(r?.inputs ?? []));
   }
   return [...new Set(out)].slice(0, n).map(input => ({ input }));

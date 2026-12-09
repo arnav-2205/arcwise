@@ -12,8 +12,10 @@ export interface OptimiseResult {
   checklist: { instruction: string; kept: boolean; where: string | null }[];
 }
 
-const INSTRUCTION = /\b(must|never|always|do not|don't|should|only|format|return|respond|reply|output|json|avoid|ensure|include|exclude|limit|under \d+|at most|at least)\b/i;
-const IMPERATIVE = /^(-\s*)?(when|if|confirm|explain|link|tell|escalate|use|write|keep|reply|answer|classify|rate|summari[sz]e|ask|say|sign|acknowledge|offer|restate|close|thank|avoid|list|include)\b/i;
+const INSTRUCTION =
+  /\b(must|never|always|do not|don't|should|only|format|return|respond|reply|output|json|avoid|ensure|include|exclude|limit|under \d+|at most|at least)\b/i;
+const IMPERATIVE =
+  /^(-\s*)?(when|if|confirm|explain|link|tell|escalate|use|write|keep|reply|answer|classify|rate|summari[sz]e|ask|say|sign|acknowledge|offer|restate|close|thank|avoid|list|include)\b/i;
 
 const FILLER: [RegExp, string][] = [
   [/\bIt is (very |extremely )?important that you\s+/gi, ''],
@@ -28,7 +30,10 @@ const FILLER: [RegExp, string][] = [
 ];
 
 export function sentencesOf(text: string): string[] {
-  return text.split(/(?<=[.!?])\s+|\n+/).map(s => s.trim()).filter(Boolean);
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map(s => s.trim())
+    .filter(Boolean);
 }
 
 export function instructionsOf(text: string): string[] {
@@ -39,7 +44,8 @@ export function instructionsOf(text: string): string[] {
     // Same rule = same content words after filler is removed
     const key = [...contentWords(stripFiller(s))].sort().join(' ');
     if (!key || seen.has(key)) continue;
-    seen.add(key); out.push(s);
+    seen.add(key);
+    out.push(s);
   }
   return out;
 }
@@ -49,7 +55,6 @@ function stripFiller(s: string): string {
   for (const [re, to] of FILLER) r = r.replace(re, to);
   return r;
 }
-
 
 /**
  * An instruction counts as kept only if one rewrite sentence carries at least 80% of its content words.
@@ -61,13 +66,17 @@ export function checklist(original: string, rewrite: string) {
   const allWords = contentWords(rewrite);
   return instructionsOf(original).map(instruction => {
     const need = contentWords(stripFiller(instruction));
-    let best = -1, cover = 0;
+    let best = -1,
+      cover = 0;
     rsWords.forEach((w, i) => {
       if (!need.size) return;
       let hit = 0;
       for (const x of need) if (w.has(x)) hit++;
       const c = hit / need.size;
-      if (c > cover) { cover = c; best = i; }
+      if (c > cover) {
+        cover = c;
+        best = i;
+      }
     });
     // Mostly in one sentence, and any word missing there (often the topic) still appears in the rewrite
     const missing = best >= 0 ? [...need].filter(x => !rsWords[best].has(x)) : [...need];
@@ -106,19 +115,37 @@ export async function optimisePrompt(text: string, llm: Llm, usage: LlmUsage): P
   let rewrite = ruleRewrite(text);
   let method: OptimiseResult['method'] = 'rules';
   if (llm.available) {
-    const r = await completeJson(llm, {
-      tier: 'deep', maxTokens: Math.min(16000, estimateTokens(text) + 500),
-      system: 'You shorten system prompts for production LLM calls. Keep every instruction, constraint, output format, example category and safety rule. Remove repetition, filler and redundant examples. Do not add new rules. Reply with JSON: {"rewrite": "..."}',
-      user: `<repository>\n${text}\n</repository>`,
-    }, LlmRewrite, usage);
-    if (r && estimateTokens(r.rewrite) < estimateTokens(rewrite)) { rewrite = r.rewrite; method = 'llm'; }
+    const r = await completeJson(
+      llm,
+      {
+        tier: 'deep',
+        maxTokens: Math.min(16000, estimateTokens(text) + 500),
+        system:
+          'You shorten system prompts for production LLM calls. Keep every instruction, constraint, output format, example category and safety rule. Remove repetition, filler and redundant examples. Do not add new rules. Reply with JSON: {"rewrite": "..."}',
+        user: `<repository>\n${text}\n</repository>`,
+      },
+      LlmRewrite,
+      usage,
+    );
+    if (r && estimateTokens(r.rewrite) < estimateTokens(rewrite)) {
+      rewrite = r.rewrite;
+      method = 'llm';
+    }
   }
   const cl = checklist(text, rewrite);
   // Never return a rewrite that drops an instruction the deterministic pass would keep
   if (method === 'llm' && cl.some(c => !c.kept)) {
     const fallback = ruleRewrite(text);
     const fcl = checklist(text, fallback);
-    if (fcl.filter(c => !c.kept).length < cl.filter(c => !c.kept).length) return { original: text, rewrite: fallback, before: estimateTokens(text), after: estimateTokens(fallback), method: 'rules', checklist: fcl };
+    if (fcl.filter(c => !c.kept).length < cl.filter(c => !c.kept).length)
+      return {
+        original: text,
+        rewrite: fallback,
+        before: estimateTokens(text),
+        after: estimateTokens(fallback),
+        method: 'rules',
+        checklist: fcl,
+      };
   }
   return { original: text, rewrite, before: estimateTokens(text), after: estimateTokens(rewrite), method, checklist: cl };
 }

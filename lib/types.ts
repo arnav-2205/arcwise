@@ -4,7 +4,8 @@ export type Layer = 'interface' | 'service' | 'ai' | 'data' | 'config';
 export type SideEffect = 'llm' | 'network' | 'database' | 'filesystem';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 export type Confidence = 'high' | 'medium' | 'low';
-export type Quality = 'proven' | 'testing' | 'unvalidated' | 'atrisk';
+/** proven = experimentally validated (non-inferiority shown). inconclusive = tested, evidence insufficient. atrisk = tested, quality loss shown. unvalidated = estimate only. */
+export type Quality = 'proven' | 'testing' | 'unvalidated' | 'atrisk' | 'inconclusive';
 export type FeedbackStatus = 'accepted' | 'false_positive' | 'fixed';
 
 export interface FunctionInfo {
@@ -28,12 +29,21 @@ export interface GraphNode {
   summarySource: 'llm' | 'structure';
   /** Content fingerprint, used for incremental re-analysis. */
   hash: string;
+  /** Which parser produced this node's facts (v2). */
+  parser?: 'typescript-ast' | 'tree-sitter' | 'heuristic' | 'none';
+  /** True when this file is part of an import cycle (v2). */
+  inCycle?: boolean;
 }
 
 export interface GraphEdge {
   from: string;
   to: string;
   type: 'imports';
+  /** How the edge was resolved. Absent on analyses created before v2 (treat as 'resolved'). */
+  certainty?: 'resolved' | 'heuristic' | 'unresolved';
+  kind?: 'import' | 'export-from' | 'dynamic-import' | 'require' | 'python-import' | 'python-from';
+  typeOnly?: boolean;
+  line?: number;
 }
 
 export interface Flow {
@@ -61,6 +71,12 @@ export interface Finding {
   why: string;
   fix?: Diff;
   note?: string;
+  /** Stable public rule id, e.g. "ARC-SEC-004". Set by every rule from v2; `rule` stays as the short slug. */
+  ruleId?: string;
+  /** confirmed = the code evidence alone proves the issue. potential = depends on context the analyser cannot see. */
+  kind?: 'confirmed' | 'potential';
+  remediation?: string;
+  cwe?: string;
 }
 
 export interface PromptInfo {

@@ -2,12 +2,28 @@
 
 export type TaskType = 'classification' | 'structured' | 'extraction' | 'free-text';
 
-export interface Assertion { type: 'contains' | 'regex' | 'json-path-equals' | 'max-length'; value: string; path?: string }
+export interface Assertion {
+  type: 'contains' | 'regex' | 'json-path-equals' | 'max-length';
+  value: string;
+  path?: string;
+}
 
-export const normLabel = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s_-]/g, '').trim().replace(/\s+/g, ' ');
+export const normLabel = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9\s_-]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
 
 export function detectTaskType(baselineOutputs: string[]): TaskType {
-  const json = baselineOutputs.filter(o => { try { const v = JSON.parse(o.trim()); return typeof v === 'object' && v !== null; } catch { return false; } }).length;
+  const json = baselineOutputs.filter(o => {
+    try {
+      const v = JSON.parse(o.trim());
+      return typeof v === 'object' && v !== null;
+    } catch {
+      return false;
+    }
+  }).length;
   if (json >= baselineOutputs.length * 0.8) return 'structured';
   const short = baselineOutputs.filter(o => o.trim().split(/\s+/).length <= 4).length;
   if (short >= baselineOutputs.length * 0.8) return 'classification';
@@ -21,7 +37,8 @@ export function classificationDiff(base: string, cand: string, label?: string): 
 }
 
 function flatten(v: unknown, prefix = '', out: Record<string, string> = {}): Record<string, string> {
-  if (v && typeof v === 'object') for (const [k, x] of Object.entries(v as Record<string, unknown>)) flatten(x, prefix ? `${prefix}.${k}` : k, out);
+  if (v && typeof v === 'object')
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) flatten(x, prefix ? `${prefix}.${k}` : k, out);
   else out[prefix] = JSON.stringify(v);
   return out;
 }
@@ -29,9 +46,18 @@ function flatten(v: unknown, prefix = '', out: Record<string, string> = {}): Rec
 /** Structured output: schema validity (parses, same keys) and exact match per field, relative to the baseline. */
 export function structuredDiff(base: string, cand: string): number {
   let b: unknown, c: unknown;
-  try { b = JSON.parse(base.trim()); } catch { return 0; } // baseline itself invalid: no signal
-  try { c = JSON.parse(cand.trim()); } catch { return -100; }
-  const fb = flatten(b), fc = flatten(c);
+  try {
+    b = JSON.parse(base.trim());
+  } catch {
+    return 0;
+  } // baseline itself invalid: no signal
+  try {
+    c = JSON.parse(cand.trim());
+  } catch {
+    return -100;
+  }
+  const fb = flatten(b),
+    fc = flatten(c);
   const keys = Object.keys(fb);
   if (!keys.length) return 0;
   const match = keys.filter(k => fc[k] === fb[k]).length;
@@ -40,14 +66,22 @@ export function structuredDiff(base: string, cand: string): number {
 
 /** Extraction: token-set F1 of the candidate against the baseline (or a label). */
 export function f1(a: string, b: string): number {
-  const ta = normLabel(a).split(' ').filter(Boolean), tb = normLabel(b).split(' ').filter(Boolean);
+  const ta = normLabel(a).split(' ').filter(Boolean),
+    tb = normLabel(b).split(' ').filter(Boolean);
   if (!ta.length && !tb.length) return 1;
   const sb = new Map<string, number>();
   for (const t of tb) sb.set(t, (sb.get(t) ?? 0) + 1);
   let inter = 0;
-  for (const t of ta) { const n = sb.get(t) ?? 0; if (n) { inter++; sb.set(t, n - 1); } }
+  for (const t of ta) {
+    const n = sb.get(t) ?? 0;
+    if (n) {
+      inter++;
+      sb.set(t, n - 1);
+    }
+  }
   if (!inter) return 0;
-  const p = inter / ta.length, r = inter / tb.length;
+  const p = inter / ta.length,
+    r = inter / tb.length;
   return (2 * p * r) / (p + r);
 }
 export function extractionDiff(base: string, cand: string, label?: string): number {
@@ -56,15 +90,29 @@ export function extractionDiff(base: string, cand: string, label?: string): numb
 }
 
 function jsonPath(v: unknown, path: string): unknown {
-  return path.replace(/^\$\.?/, '').split('.').filter(Boolean).reduce<unknown>((a, k) => (a && typeof a === 'object' ? (a as Record<string, unknown>)[k] : undefined), v);
+  return path
+    .replace(/^\$\.?/, '')
+    .split('.')
+    .filter(Boolean)
+    .reduce<unknown>((a, k) => (a && typeof a === 'object' ? (a as Record<string, unknown>)[k] : undefined), v);
 }
 export function assertionScore(out: string, assertions: Assertion[]): number {
   if (!assertions.length) return 100;
   const pass = assertions.filter(a => {
     if (a.type === 'contains') return out.includes(a.value);
-    if (a.type === 'regex') { try { return new RegExp(a.value).test(out); } catch { return false; } }
+    if (a.type === 'regex') {
+      try {
+        return new RegExp(a.value).test(out);
+      } catch {
+        return false;
+      }
+    }
     if (a.type === 'max-length') return out.length <= Number(a.value);
-    try { return JSON.stringify(jsonPath(JSON.parse(out), a.path ?? '')) === JSON.stringify(JSON.parse(a.value)); } catch { return false; }
+    try {
+      return JSON.stringify(jsonPath(JSON.parse(out), a.path ?? '')) === JSON.stringify(JSON.parse(a.value));
+    } catch {
+      return false;
+    }
   }).length;
   return (pass / assertions.length) * 100;
 }

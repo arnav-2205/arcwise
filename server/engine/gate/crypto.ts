@@ -1,7 +1,15 @@
 // Envelope encryption for provider keys at rest. The master key comes from ARCWISE_ENCRYPTION_KEY.
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-export interface Sealed { v: 1; wrapped: string; wiv: string; wtag: string; iv: string; tag: string; ct: string }
+export interface Sealed {
+  v: 1;
+  wrapped: string;
+  wiv: string;
+  wtag: string;
+  iv: string;
+  tag: string;
+  ct: string;
+}
 
 function masterKey(): Buffer | null {
   const raw = process.env.ARCWISE_ENCRYPTION_KEY;

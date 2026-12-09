@@ -6,13 +6,18 @@ import { NullLlm } from '../server/engine/llm';
 import { newAnalysis, runPipeline } from '../server/engine/pipeline';
 import { loadFixture } from '../server/engine/source';
 
-const offline = (async () => { throw new Error('offline in tests'); }) as unknown as typeof fetch;
+const offline = (async () => {
+  throw new Error('offline in tests');
+}) as unknown as typeof fetch;
 
 async function analyse(name: string): Promise<Analysis> {
   const a = newAnalysis(`sample/${name}`, 'main', 'fixture');
   await runPipeline(a, {
     load: () => loadFixture(path.resolve('fixtures', name), { maxFiles: 20000, maxMb: 500 }),
-    save: async () => {}, emit: () => {}, llm: new NullLlm(), fetchImpl: offline,
+    save: async () => {},
+    emit: () => {},
+    llm: new NullLlm(),
+    fetchImpl: offline,
   });
   return a;
 }
@@ -22,7 +27,9 @@ for (const name of ['helpdesk', 'fastapi-support', 'nextjs-chat']) {
     const expected = JSON.parse(readFileSync(path.resolve('fixtures', name, 'expected.json'), 'utf8'));
     const a = await analyse(name);
 
-    it('finishes', () => { expect(a.status).toBe('done'); });
+    it('finishes', () => {
+      expect(a.status).toBe('done');
+    });
 
     it('finds exactly the expected call sites', () => {
       expect(a.callSites.map(s => s.id).sort()).toEqual(expected.callSites.map((s: { id: string }) => s.id).sort());
@@ -62,11 +69,16 @@ for (const name of ['helpdesk', 'fastapi-support', 'nextjs-chat']) {
     });
 
     it('masks secrets in evidence', () => {
-      for (const f of a.findings.filter(x => x.rule === 'hardcoded-secret')) expect(f.evidence.join()).not.toContain('9fK2qWx7LmN4pR8tVz3bYc6Dq1Wz');
+      for (const f of a.findings.filter(x => x.rule === 'hardcoded-secret'))
+        expect(f.evidence.join()).not.toContain('9fK2qWx7LmN4pR8tVz3bYc6Dq1Wz');
     });
 
     it('produces the expected recommendations, all unvalidated', () => {
-      for (const e of expected.recommendations) expect(a.recommendations.some(r => r.kind === e.kind && r.siteId === e.siteId), `${e.kind} on ${e.siteId}`).toBe(true);
+      for (const e of expected.recommendations)
+        expect(
+          a.recommendations.some(r => r.kind === e.kind && r.siteId === e.siteId),
+          `${e.kind} on ${e.siteId}`,
+        ).toBe(true);
       expect(a.recommendations.every(r => r.status === 'unvalidated')).toBe(true);
       expect(a.ledger).toHaveLength(0);
     });
