@@ -28,3 +28,16 @@ Integration checklist:
 6. Add `AuthStore.updatePasswordHash(userId, hash)` to the contract + A2 repo, so `needsRehash` can upgrade hashes on login (currently only new accounts get the stronger cost).
 7. GitHub token persistence is not implemented (AuthStore has no token column): the token is discarded unless `onGithubToken` is passed. Acceptable for now (sign-in only).
 Not verified: no clone from real github.com (tests use local bare repos); OAuth only against a fake fetch; SIGTERM/SIGINT cleanup handlers not unit-tested; throttle and SSE cap are per process; `--filter=blob:limit` is advisory (the live size poll is the real control and can overshoot by one poll interval).
+
+## From A2-database (merged, verified: 609 passed / 9 skipped; 19 tables and 24 indexes counted in drizzle/0000_init.sql)
+Decisions reviewed and ACCEPTED by the lead:
+- Legacy `passed:true` validations import as `inconclusive` (original verdict kept in `details.legacyPassed`), because the old gate was a fixed bootstrap threshold, not a non-inferiority test (audit C-1). `--trust-legacy-validated` flips it. Correct and honest default.
+- Legacy provider keys/feedback are keyed by repo string, not user: imported only when exactly one user owns analyses of that repo; otherwise skipped and reported (never hand a sealed key to another user). Imported keys get last4 '----'.
+Lead integration work:
+1. Contract additions to implement in A2's repos: `JobStateStore.findQueued(limit)` (A3), `AuthStore.updatePasswordHash(userId, hash)` (A5b).
+2. Call `runMigrations` at startup / `npm run db:migrate` at deploy. Replace `server/store.ts` and `users.json` handling with `data.*`; delete `server/auth.ts`, `server/jobs.ts`, `server/store.ts`.
+3. Finding fingerprints must be unique per analysis or the whole save fails (dedupe before saving).
+4. Workers call `analyses.getForUser` for repositoryId/branch (JobRecord lacks them).
+5. created_at must come from application code at millisecond precision (keyset cursor); never raw `now()`.
+6. `saveAnalysisResults` re-save deletes the previous attempt's call sites and cascades to recommendations/experiments: fine for a retried job, NEVER call it on an analysis with user-run experiments.
+Not verified: pool built but never connected (TLS, PgBouncer untested); node-postgres migrator path untested against a server; PGlite is single-connection, so the 20-way claim race only proves the conditional-UPDATE logic (re-run on Neon); PGlite may not enforce the 65,535 bind-parameter limit (the chunk-size unit test is the real guard). Applied to Neon: PENDING. Live Neon integration tests: PENDING.
