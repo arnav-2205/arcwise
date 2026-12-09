@@ -30,7 +30,7 @@ export function parseDeps(manifests: { path: string; text: string }[]): Dep[] {
             deps.push({ name, version: v.version, ecosystem: 'npm', file: m.path, line: line || 1 });
           }
       } catch {
-        /* malformed lockfile */
+        /* a malformed lockfile contributes no dependencies; the other manifests are still checked */
       }
     } else if (m.path.endsWith('requirements.txt')) {
       lines.forEach((l, i) => {
@@ -73,6 +73,10 @@ export async function osvFindings(
         findings.push({
           id: stableId('vulnerable-dependency', d.file, `${d.name}@${d.version}`),
           rule: 'vulnerable-dependency',
+          ruleId: 'ARC-DEP-001',
+          kind: 'confirmed',
+          cwe: 'CWE-1104',
+          remediation: 'Upgrade the package to a version the advisory lists as fixed.',
           source: 'rule',
           title: `${d.name}@${d.version} has ${r.vulns.length} known ${r.vulns.length === 1 ? 'vulnerability' : 'vulnerabilities'}`,
           severity: 'medium',
@@ -100,7 +104,7 @@ export async function osvFindings(
           if (s) f.severity = s;
           if (v.summary) f.why = `${v.summary}. ${f.why}`;
         } catch {
-          /* keep defaults */
+          /* severity detail is optional: the finding keeps its default severity and summary */
         }
       }),
     );

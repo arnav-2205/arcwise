@@ -1,0 +1,49 @@
+{
+  "ruleId": "ARC-SEC-003",
+  "slug": "command-injection",
+  "positive": {
+    "exec-concat.ts": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "exec-req.js": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "spawn-shell.ts": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "os-system.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "subprocess-shell.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ]
+  },
+  "negative": [
+    "execfile-array.ts",
+    "static-exec.ts",
+    "regex-exec.ts",
+    "local-exec.ts",
+    "string-and-comment.ts",
+    "list.py"
+  ]
+}

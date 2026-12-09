@@ -1,0 +1,25 @@
+{
+  "ruleId": "ARC-REL-002",
+  "slug": "floating-promise",
+  "positive": {
+    "floating.ts": [
+      {
+        "line": 6,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "method.ts": [
+      {
+        "line": 7,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ]
+  },
+  "negative": [
+    "awaited.ts",
+    "signature-and-array.ts",
+    "sync-and-chain.ts"
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "ruleId": "ARC-SEC-004",
+  "slug": "dynamic-code-eval",
+  "positive": {
+    "eval.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "new-function.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "timer-string.ts": [
+      {
+        "line": 2,
+        "kind": "confirmed",
+        "severity": "high"
+      }
+    ],
+    "eval.py": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "exec.py": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "prompt-injection.ts": [
+      {
+        "line": 6,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ]
+  },
+  "negative": [
+    "eval-literal.ts",
+    "timer-fn.ts",
+    "text.ts",
+    "literal-eval.py",
+    "method.py"
+  ]
+}
