@@ -93,7 +93,7 @@ a `403`, so existence is not disclosed (integration test: user B gets 404 on eig
 
 ## 2. Operational endpoints
 
-Mounted at the root and again under `/api` and `/api/v1` (where they shadow the API router's own `GET /health`).
+Mounted at the root and again under `/api` and `/api/v1`.
 
 | Method | Path       | Auth      | Response                                                                                                            |
 | ------ | ---------- | --------- | ------------------------------------------------------------------------------------------------------------------- |

@@ -119,9 +119,10 @@ Steps: provision a Redis with the properties above, set `maxmemory-policy noevic
 `REDIS_URL` on every web and worker process, and check `/ready` shows `"redis": "ok"`.
 
 The database is the source of truth for job state. If Redis is flushed or replaced, no results are lost: the worker's
-recovery loop requeues stale running jobs. Note that jobs still `queued` in the database are re-enqueued automatically
-only in embedded mode (`startWorker` in `server/runtime.ts`); in Redis mode they wait until something enqueues them again
-(not automated; a known gap).
+recovery loop requeues stale running jobs, and every worker re-enqueues the jobs the database still lists as `queued` when it
+starts (`startWorker` in `server/runtime.ts`; BullMQ ignores a second add with the same job id, so this is safe to repeat). That
+startup re-enqueue has been exercised in embedded mode only; against a real Redis it is UNVERIFIED. A flush while workers are
+already running is picked up at the next worker restart, not continuously.
 
 Queue names: `arcwise-analysis` (jobs) and `arcwise-analysis-dead` (dead letters, retained for inspection). Cancel
 messages use the pub/sub channel `arcwise:cancel`.

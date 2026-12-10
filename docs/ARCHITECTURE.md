@@ -131,7 +131,7 @@ stateDiagram-v2
 - **Retries.** `classifyError` in `server/queue/errors.ts` decides retryability; `server/services/analysisJob.ts` maps pipeline failures first: `AppError` with status 500 or more becomes retryable `UPSTREAM_FAILED`; other `AppError`s become non-retryable `LIMIT_EXCEEDED` or `SOURCE_REJECTED`; `TypeError`, `RangeError`, `ReferenceError` and `SyntaxError` become non-retryable `PIPELINE_ERROR`; unknown errors are retried. Backoff is `JOB_BACKOFF_BASE_MS x 2^(attempt-1)` with jitter that only shortens (`server/queue/backoff.ts`).
 - **Dead letters.** In memory, `InMemoryQueue.deadLetters()` (capped at 1,000, lost on restart). With BullMQ, the queue `arcwise-analysis-dead`.
 - **Stale recovery.** `startRecoveryLoop` runs every 15 s in whichever process runs jobs; a running job whose heartbeat is older than `JOB_STALE_AFTER_MS` (default 30 s) is put back to `queued` and re-enqueued.
-- **Restart in embedded mode.** `startWorker` marks interrupted quality-gate experiments failed, recovers stale jobs and re-enqueues every `queued` job from the database (`findQueued`), because the in-memory queue lost them.
+- **Restart.** In embedded mode `startWorker` also marks interrupted quality-gate experiments failed and recovers stale jobs. In every mode `startWorker` re-enqueues each `queued` job from the database (`findQueued`), because the in-memory queue (and possibly a flushed Redis) lost them; enqueue is idempotent. Verified in embedded mode only.
 - **No double execution.** Only a `queued` row can be claimed, so two processors cannot both claim one job. If a processor ignores its abort signal for longer than `abortGraceMs` (default 10 s), `runJob` stops waiting and a retry could overlap with it; processors must honour `ctx.signal`.
 
 ## 5. Data flow inside one job
@@ -161,7 +161,7 @@ Reading a result: `GET /api/analyses/:id` assembles the UI's `Analysis` document
 | Cancel while running                           | `cancel_requested` set; in-process abort (embedded) or `arcwise:cancel` pub/sub (BullMQ); the heartbeat poll is the backstop           |
 | Worker receives SIGTERM                        | Stops taking jobs; in-flight jobs aborted with reason `shutdown` and released to `queued` (not counted as blame)                       |
 | Worker crashes                                 | Heartbeat stops; recovery loop requeues the job after `JOB_STALE_AFTER_MS`                                                             |
-| Redis flushed                                  | No result or state is lost (database is the source of truth); stale recovery and re-enqueue rebuild transport                          |
+| Redis flushed                                  | No result or state is lost (database is the source of truth); queued jobs are re-enqueued at the next worker start (not verified against a live Redis) |
 | Quality-gate run interrupted                   | In embedded mode marked failed at next start; experiments run as a background task in the web process, not on the durable queue        |
 
 The UI shows a cancelled analysis as `failed` with the error "The analysis was cancelled." because the legacy status set

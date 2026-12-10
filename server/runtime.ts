@@ -195,14 +195,17 @@ export async function createRuntime(opts: RuntimeOptions): Promise<Runtime> {
         const interrupted = await failInterruptedEvaluations(data);
         if (interrupted) log.warn({ interrupted }, 'marked interrupted evaluations failed');
         const stale = await recoverStaleJobs(recoverOpts);
-        // The in-memory queue lost its queued jobs with the previous process: re-enqueue them from the database.
-        let requeued = 0;
-        for (const job of await data.jobs.findQueued(1000)) {
-          const r = await queue.enqueue({ analysisId: job.id, userId: job.userId });
-          if (!r.deduped) requeued++;
-        }
-        if (requeued || stale.requeued.length) log.info({ requeued, recovered: stale.requeued.length }, 'resumed jobs from the database');
+        if (stale.requeued.length) log.info({ recovered: stale.requeued.length }, 'recovered stale jobs from the database');
       }
+      // The database is the source of truth for job state. The in-memory queue loses its jobs with the process, and a Redis
+      // flush or failover can lose BullMQ's. Re-enqueue everything the database still says is queued. enqueue() is idempotent
+      // (BullMQ ignores a second add with the same jobId), so every worker may do this at startup.
+      let requeued = 0;
+      for (const job of await data.jobs.findQueued(1000)) {
+        const r = await queue.enqueue({ analysisId: job.id, userId: job.userId });
+        if (!r.deduped) requeued++;
+      }
+      if (requeued) log.info({ requeued }, 'resumed queued jobs from the database');
       recovery = startRecoveryLoop({ ...recoverOpts, intervalMs: opts.recoveryIntervalMs ?? 15_000 });
       log.info({ queueMode: env.queueMode, concurrency: config.concurrency }, 'worker started');
     },
