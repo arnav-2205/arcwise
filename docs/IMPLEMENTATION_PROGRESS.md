@@ -150,3 +150,12 @@ five public AI repositories: `docs/CASE_STUDIES.md`, all figures labelled estima
 - The symlink exploit regression test on Linux, and the CI workflow on GitHub.
 - 10 prices still `unverified`.
 - Rendering of the Mermaid diagrams, Swagger UI under the CSP, graph clustering and cycle drawing on screen with thousands of nodes.
+
+### Dependency audit exceptions (2026-12-10, from the first GitHub CI run)
+
+The first CI run on GitHub failed the dependency audit. Next.js 15.5.4 had critical advisories; `npm audit fix` moved it to 15.5.29, which cleared them
+(build and full suite re-run green). Three high advisories remain and need major upgrades: `zod` (GHSA-mrhx-c7xc-m3w5, memory exhaustion on oversized
+constrained collections; fix is zod 4) and the `postcss` bundled with Next 15 (build-time only; fix needs Next 16). `npm run audit:deps` now runs
+`scripts/audit-check.mjs`, which fails on any other high or critical production advisory and on any exception past its review date (2027-03-10). The exceptions
+and their reasons are in `audit-allowlist.json`. The zod risk is real and only partly mitigated (HTTP body size limits; schemas not audited for unbounded arrays).
+The secret scan's only findings were a fake example password in `docs/API_REFERENCE.md`; `.gitleaks.toml` allow-lists that exact string.

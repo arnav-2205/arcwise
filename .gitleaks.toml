@@ -1,5 +1,5 @@
 # Secret scanning configuration. The fixtures contain deliberately fake credentials that exist to test
-# Arcwise's own detection rules; they are allow-listed by path, not by pattern.
+# Arcwise's own detection rules; they are allow-listed by path, plus one exact fake example password in the docs (see below).
 title = "arcwise gitleaks config"
 
 [extend]
@@ -11,3 +11,5 @@ paths = [
   '''fixtures/''',
   '''tests/''',
 ]
+# Exact value only: the documented fake example password in docs/API_REFERENCE.md. Any other secret is still reported.
+regexes = ['''a-long-test-passphrase-42''']

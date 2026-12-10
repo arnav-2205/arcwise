@@ -26,7 +26,7 @@
     "db:migrate": "tsx server/db/migrate.ts",
     "db:migrate:legacy": "tsx scripts/migrate-json-to-db.ts",
     "bench": "tsx scripts/bench/run.ts",
-    "audit:deps": "npm audit --omit=dev --audit-level=high",
+    "audit:deps": "node scripts/audit-check.mjs",
     "pricing:check": "tsx server/engine/tokenwise/pricing-check.ts"
   },
   "dependencies": {
