@@ -2881,3 +2881,7 @@ html {
     width: calc(100% - 28px);
   }
 }
+/* keep the legend clear of the map controls on the left */
+.map:has(.graph-controls) .legend {
+  max-width: calc(54% - 42px);
+}

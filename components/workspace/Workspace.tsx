@@ -372,12 +372,14 @@ export default function Workspace({ id }: { id: string }) {
   const focus = focusFile && map ? (map.ownerOf.get(focusFile) ?? null) : focusFile;
 
   /** Open the folders around a file so it is drawn on its own, then select it. */
+  const mapClustered = !!map?.clustered;
   const reveal = useCallback(
     (file: string) => {
-      setExpand(x => [...new Set([...x, ...revealClusters(file)])]);
+      // Only a clustered map needs folders opened; on a small map every file is already drawn.
+      if (mapClustered) setExpand(x => [...new Set([...x, ...revealClusters(file)])]);
       select({ kind: 'node', id: file });
     },
-    [select],
+    [select, mapClustered],
   );
 
   /* ---------- states before the workspace ---------- */
