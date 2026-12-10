@@ -128,6 +128,7 @@ describe('analysis of a fixture repository', () => {
     expect(a.graph?.edges.length).toBeGreaterThan(5);
     expect(a.callSites.length).toBeGreaterThan(3);
     expect(a.callSites.every(s => typeof s.id === 'string' && s.id.includes('#'))).toBe(true);
+    expect(a.callSites.every(s => ['verified', 'unverified', 'unknown'].includes(s.priceStatus ?? ''))).toBe(true);
     expect(a.stages.every(s => s.status === 'done' || s.status === 'skipped')).toBe(true);
 
     const list = await alice.get('/api/analyses');

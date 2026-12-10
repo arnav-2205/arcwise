@@ -465,5 +465,9 @@ export function toLegacyReport(run: EvaluationRun, site: CallSite, rec: Recommen
     examples: run.examples,
     errors: s.nSubmitted - s.nUsable,
     monthlySaving: Math.max(0, ledgerEntryFrom(s, site).monthlyIfVolumeHolds),
+    decision: s.decision,
+    reason: s.reason,
+    assumedMonthlyCalls: site.callsPerMonth,
+    volumeSource: site.callsSource,
   };
 }

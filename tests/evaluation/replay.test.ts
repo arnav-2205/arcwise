@@ -320,10 +320,15 @@ describe('runEvaluation with a fake provider', () => {
     const legacy = toLegacyReport(small, site, rec);
     expect(legacy.passed).toBe(false);
     expect(legacy.n).toBe(50);
+    expect(legacy.decision).toBe('inconclusive');
+    expect(legacy.reason).toMatch(/183/);
+    expect(legacy.assumedMonthlyCalls).toBe(site.callsPerMonth);
+    expect(legacy.volumeSource).toBe(site.callsSource);
     expect(legacy.ci[0]).toBeCloseTo(small.summary.ciLow);
     const big = await runEvaluation({ ...base, inputs: makeInputs(200), caller: agree });
     const l2 = toLegacyReport(big, site, rec);
     expect(l2.passed).toBe(true);
+    expect(l2.decision).toBe('validated');
     expect(l2.monthlySaving).toBeCloseTo(((costPerCall('gpt-4o', 260, 1) ?? 0) - (costPerCall('gpt-4o-mini', 260, 1) ?? 0)) * 100_000, 6);
   });
 });

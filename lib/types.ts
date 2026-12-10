@@ -91,6 +91,8 @@ export interface PromptInfo {
 export interface CallSite {
   /** Derived, non-sensitive facts about the call (raw arguments are never persisted). */
   facts?: SiteFacts;
+  /** Whether this model's price was confirmed against the provider's official pricing page. */
+  priceStatus?: 'verified' | 'unverified' | 'unknown';
   id: string; // path#function
   file: string;
   fn: string;
@@ -172,6 +174,13 @@ export interface ValidationReport {
   examples: { input: string; baseline: string; candidate: string; score: number }[];
   errors: number;
   monthlySaving: number;
+  /** Outcome of the non-inferiority test. Only 'validated' means quality was demonstrated; 'passed' is true only then. */
+  decision?: 'validated' | 'inconclusive' | 'failed';
+  /** Specific reason for the decision (for example the sample size needed). */
+  reason?: string;
+  /** Monthly calls assumed for monthlySaving, and where that number came from. */
+  assumedMonthlyCalls?: number;
+  volumeSource?: string;
 }
 
 export interface LedgerEntry {

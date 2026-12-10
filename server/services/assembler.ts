@@ -23,7 +23,7 @@ import type {
 import type { AnalysisDetail, DataLayer } from '../db';
 import { codeSymbols, dependencyEdges, evaluationExperiments, sourceFiles } from '../db/schema';
 import { initialStages } from '../engine/pipeline';
-import { pricingAsOf } from '../engine/tokenwise/pricing';
+import { priceStatus, pricingAsOf } from '../engine/tokenwise/pricing';
 import type { RecommendationExplanation, SiteFacts } from '../engine/tokenwise/types';
 import {
   FOUND_PROMPT_SOURCE,
@@ -286,6 +286,7 @@ export async function assembleAnalysis(data: DataLayer, userId: string, analysis
       provider: s.provider,
       api: s.api,
       model: s.model,
+      priceStatus: priceStatus(s.model),
       modelResolved: (['literal', 'constant', 'env-default', 'dynamic'] as const).find(m => m === s.modelResolved) ?? 'dynamic',
       inLoop: s.inLoop,
       maxTokens: s.maxTokens,
