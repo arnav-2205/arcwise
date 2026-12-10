@@ -2,6 +2,9 @@
 // audit-allowlist.json (each entry has a reason and a review date; an expired entry fails the check again).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import console from 'node:console';
+import process from 'node:process';
+import { URL } from 'node:url';
 
 const allow = JSON.parse(readFileSync(new URL('../audit-allowlist.json', import.meta.url), 'utf8')).accepted;
 const today = new Date().toISOString().slice(0, 10);
