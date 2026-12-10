@@ -74,10 +74,6 @@ export function apiRouter(rt: Runtime): Router {
   r.use(express.json({ limit: '25mb' }));
 
   /* ------------------------------------------------------------------ public */
-  r.get('/health', (_req, res) => {
-    res.json({ ok: true });
-  });
-
   r.get('/me', (req, res) => {
     res.json({
       user: req.user ? legacyUser(req.user) : null,

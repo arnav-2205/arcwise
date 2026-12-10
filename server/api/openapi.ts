@@ -667,8 +667,7 @@ Non-browser clients without a cookie are allowed. There is no CORS.
 **Rate limits.** Per IP on /api (300/min) and on POST /auth/* (20/15 min); per user on POST /analyses (10/hour); 20 per 10 minutes per
 process for optimise and replay starts; 5 concurrent event streams per user. 429 responses carry Retry-After and draft-8 RateLimit headers.
 
-**Pagination.** Opaque keyset cursors: pass \`nextCursor\` (or \`X-Next-Cursor\`) back as \`cursor\`. Known issue: a malformed cursor
-currently answers 500 INTERNAL (the data layer's INVALID_CURSOR error is not mapped to a 400 yet).`;
+**Pagination.** Opaque keyset cursors: pass \`nextCursor\` (or \`X-Next-Cursor\`) back as \`cursor\`. A malformed cursor answers 400 VALIDATION_FAILED.`;
 
 let cached: ReturnType<OpenApiGeneratorV31['generateDocument']> | null = null;
 

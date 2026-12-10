@@ -448,3 +448,12 @@ describe('limits and rate limiting', () => {
     expect([res.status, again.status]).toContain(429);
   });
 });
+
+describe('malformed pagination cursor', () => {
+  it('answers 400 with the standard error shape, not 500', async () => {
+    const res = await alice.get('/api/v1/analyses').query({ cursor: 'not-a-real-cursor' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.error.requestId).toBeTruthy();
+  });
+});

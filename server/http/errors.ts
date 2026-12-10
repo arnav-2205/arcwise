@@ -7,6 +7,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 import type { Logger } from 'pino';
+import { DbError } from '../db/errors';
 
 export type ErrorCode =
   | 'VALIDATION_FAILED'
@@ -80,6 +81,8 @@ export function errorHandler(log: Logger) {
         'The request is not valid.',
         err.issues.map(i => ({ path: i.path.join('.'), message: i.message })),
       );
+    else if (err instanceof DbError && err.code === 'INVALID_CURSOR')
+      appErr = badRequest('The pagination cursor is not valid. Start again from the first page.');
     else if (isBodyParserError(err))
       appErr =
         err.status === 413
