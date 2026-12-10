@@ -52,6 +52,12 @@ export function ancestorClusters(file: string): string[] {
   return out;
 }
 
+/** Everything to open so `file` is drawn on its own: its ancestor folders and its folder's loose-files group. */
+export function revealClusters(file: string): string[] {
+  const i = file.lastIndexOf('/');
+  return [...ancestorClusters(file), clusterId(i < 0 ? '*' : file.slice(0, i) + '/*')];
+}
+
 function buildTree(files: readonly string[]): Map<string, Dir> {
   const dirs = new Map<string, Dir>();
   const get = (path: string): Dir => {

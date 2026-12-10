@@ -32,7 +32,7 @@ import { Ctx, type Sel, type Tab, type WS } from './context';
 import { SettingsDialog, ValidateDialog } from './Dialogs';
 import Drawer, { blastRadius } from './Drawer';
 import { CostList, isDismissed, OverviewList, RisksList, UnderstandList } from './lists';
-import { ancestorClusters, isClusterId } from '../graph/cluster';
+import { isClusterId, revealClusters } from '../graph/cluster';
 import { findCycles } from '../graph/cycles';
 import GraphControls from '../graph/GraphControls';
 import { itemsContaining, NO_FILTERS, searchFiles, type GraphFilters } from '../graph/query';
@@ -374,7 +374,7 @@ export default function Workspace({ id }: { id: string }) {
   /** Open the folders around a file so it is drawn on its own, then select it. */
   const reveal = useCallback(
     (file: string) => {
-      setExpand(x => [...new Set([...x, ...ancestorClusters(file)])]);
+      setExpand(x => [...new Set([...x, ...revealClusters(file)])]);
       select({ kind: 'node', id: file });
     },
     [select],
