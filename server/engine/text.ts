@@ -13,10 +13,12 @@ export function lineIndex(text: string) {
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
   return {
     lineOf(index: number) {
-      let lo = 0, hi = starts.length - 1;
+      let lo = 0,
+        hi = starts.length - 1;
       while (lo < hi) {
         const mid = (lo + hi + 1) >> 1;
-        if (starts[mid] <= index) lo = mid; else hi = mid - 1;
+        if (starts[mid] <= index) lo = mid;
+        else hi = mid - 1;
       }
       return lo + 1;
     },
@@ -34,23 +36,37 @@ export function matchBracket(text: string, open: number): number {
   let i = open;
   while (i < text.length) {
     const c = text[i];
-    if (c === '/' && text[i + 1] === '/') { i = text.indexOf('\n', i); if (i < 0) return -1; continue; }
-    if (c === '/' && text[i + 1] === '*') { i = text.indexOf('*/', i + 2); if (i < 0) return -1; i += 2; continue; }
+    if (c === '/' && text[i + 1] === '/') {
+      i = text.indexOf('\n', i);
+      if (i < 0) return -1;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      i = text.indexOf('*/', i + 2);
+      if (i < 0) return -1;
+      i += 2;
+      continue;
+    }
     if (c === '"' || c === "'" || c === '`') {
       // Python triple quotes
       if ((c === '"' || c === "'") && text.startsWith(c.repeat(3), i)) {
         const end = text.indexOf(c.repeat(3), i + 3);
         if (end < 0) return -1;
-        i = end + 3; continue;
+        i = end + 3;
+        continue;
       }
       i++;
       while (i < text.length && text[i] !== c) {
         if (text[i] === '\\') i++;
-        else if (c === '`' && text[i] === '$' && text[i + 1] === '{') { const e = matchBracket(text, i + 1); if (e < 0) return -1; i = e - 1; }
-        else if (c !== '`' && text[i] === '\n') break;
+        else if (c === '`' && text[i] === '$' && text[i + 1] === '{') {
+          const e = matchBracket(text, i + 1);
+          if (e < 0) return -1;
+          i = e - 1;
+        } else if (c !== '`' && text[i] === '\n') break;
         i++;
       }
-      i++; continue;
+      i++;
+      continue;
     }
     if (pairs[c]) stack.push(pairs[c]);
     else if (c === ')' || c === '}' || c === ']') {
@@ -67,7 +83,10 @@ export function entropy(s: string): number {
   const freq = new Map<string, number>();
   for (const c of s) freq.set(c, (freq.get(c) ?? 0) + 1);
   let h = 0;
-  for (const n of freq.values()) { const p = n / s.length; h -= p * Math.log2(p); }
+  for (const n of freq.values()) {
+    const p = n / s.length;
+    h -= p * Math.log2(p);
+  }
   return h;
 }
 
@@ -87,7 +106,11 @@ export function estimateTokens(text: string): number {
 
 /** Word shingles for near-duplicate detection. */
 export function shingles(text: string, k = 3): Set<string> {
-  const words = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
   const out = new Set<string>();
   for (let i = 0; i + k <= words.length; i++) out.add(words.slice(i, i + k).join(' '));
   return out;
@@ -100,11 +123,55 @@ export function jaccard(a: Set<string>, b: Set<string>): number {
   return inter / (a.size + b.size - inter);
 }
 
-const STOP = new Set(['the', 'and', 'that', 'this', 'with', 'they', 'them', 'their', 'when', 'what', 'which', 'your', 'from', 'about', 'there', 'then', 'than', 'will', 'into', 'also', 'more', 'only', 'must', 'always', 'never', 'should', 'please', 'make', 'sure', 'very', 'have', 'been', 'each', 'every', 'remember', 'note', 'important']);
+const STOP = new Set([
+  'the',
+  'and',
+  'that',
+  'this',
+  'with',
+  'they',
+  'them',
+  'their',
+  'when',
+  'what',
+  'which',
+  'your',
+  'from',
+  'about',
+  'there',
+  'then',
+  'than',
+  'will',
+  'into',
+  'also',
+  'more',
+  'only',
+  'must',
+  'always',
+  'never',
+  'should',
+  'please',
+  'make',
+  'sure',
+  'very',
+  'have',
+  'been',
+  'each',
+  'every',
+  'remember',
+  'note',
+  'important',
+]);
 
 /** Meaningful words of a sentence: lower-case, longer than 3 characters, not a stop word. */
 export function contentWords(s: string): Set<string> {
-  return new Set(s.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(w => w.length > 3 && !STOP.has(w)));
+  return new Set(
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length > 3 && !STOP.has(w)),
+  );
 }
 
 /** True when every content word of the shorter sentence appears in the longer one: one repeats the other. */

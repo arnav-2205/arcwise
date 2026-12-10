@@ -1,10 +1,12 @@
 // Shared types between the Express engine and the Next UI.
 
+import type { RecommendationExplanation, SiteFacts } from '../server/engine/tokenwise/types';
 export type Layer = 'interface' | 'service' | 'ai' | 'data' | 'config';
 export type SideEffect = 'llm' | 'network' | 'database' | 'filesystem';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 export type Confidence = 'high' | 'medium' | 'low';
-export type Quality = 'proven' | 'testing' | 'unvalidated' | 'atrisk';
+/** proven = experimentally validated (non-inferiority shown). inconclusive = tested, evidence insufficient. atrisk = tested, quality loss shown. unvalidated = estimate only. */
+export type Quality = 'proven' | 'testing' | 'unvalidated' | 'atrisk' | 'inconclusive';
 export type FeedbackStatus = 'accepted' | 'false_positive' | 'fixed';
 
 export interface FunctionInfo {
@@ -28,12 +30,21 @@ export interface GraphNode {
   summarySource: 'llm' | 'structure';
   /** Content fingerprint, used for incremental re-analysis. */
   hash: string;
+  /** Which parser produced this node's facts (v2). */
+  parser?: 'typescript-ast' | 'tree-sitter' | 'heuristic' | 'none';
+  /** True when this file is part of an import cycle (v2). */
+  inCycle?: boolean;
 }
 
 export interface GraphEdge {
   from: string;
   to: string;
   type: 'imports';
+  /** How the edge was resolved. Absent on analyses created before v2 (treat as 'resolved'). */
+  certainty?: 'resolved' | 'heuristic' | 'unresolved';
+  kind?: 'import' | 'export-from' | 'dynamic-import' | 'require' | 'python-import' | 'python-from';
+  typeOnly?: boolean;
+  line?: number;
 }
 
 export interface Flow {
@@ -61,6 +72,12 @@ export interface Finding {
   why: string;
   fix?: Diff;
   note?: string;
+  /** Stable public rule id, e.g. "ARC-SEC-004". Set by every rule from v2; `rule` stays as the short slug. */
+  ruleId?: string;
+  /** confirmed = the code evidence alone proves the issue. potential = depends on context the analyser cannot see. */
+  kind?: 'confirmed' | 'potential';
+  remediation?: string;
+  cwe?: string;
 }
 
 export interface PromptInfo {
@@ -72,6 +89,10 @@ export interface PromptInfo {
 }
 
 export interface CallSite {
+  /** Derived, non-sensitive facts about the call (raw arguments are never persisted). */
+  facts?: SiteFacts;
+  /** Whether this model's price was confirmed against the provider's official pricing page. */
+  priceStatus?: 'verified' | 'unverified' | 'unknown';
   id: string; // path#function
   file: string;
   fn: string;
@@ -101,9 +122,21 @@ export interface CallSite {
 }
 
 export interface Recommendation {
+  /** Structured rationale: problem, proposal, assumptions, risk, confidence, evaluation requirement. */
+  explanation?: RecommendationExplanation;
   id: string;
   siteId: string;
-  kind: 'model-fit' | 'prompt-caching' | 'response-caching' | 'redundant' | 'batching' | 'prompt-bloat' | 'output-cap' | 'context-trimming';
+  kind:
+    | 'model-fit'
+    | 'model-routing'
+    | 'structured-output'
+    | 'prompt-caching'
+    | 'response-caching'
+    | 'redundant'
+    | 'batching'
+    | 'prompt-bloat'
+    | 'output-cap'
+    | 'context-trimming';
   title: string;
   detail: string;
   saving: { low: number; high: number } | null; // USD per month; null = no estimate possible
@@ -141,6 +174,13 @@ export interface ValidationReport {
   examples: { input: string; baseline: string; candidate: string; score: number }[];
   errors: number;
   monthlySaving: number;
+  /** Outcome of the non-inferiority test. Only 'validated' means quality was demonstrated; 'passed' is true only then. */
+  decision?: 'validated' | 'inconclusive' | 'failed';
+  /** Specific reason for the decision (for example the sample size needed). */
+  reason?: string;
+  /** Monthly calls assumed for monthlySaving, and where that number came from. */
+  assumedMonthlyCalls?: number;
+  volumeSource?: string;
 }
 
 export interface LedgerEntry {

@@ -1,0 +1,104 @@
+{
+  "ruleId": "ARC-SEC-007",
+  "slug": "weak-authentication",
+  "positive": {
+    "jwt-none.ts": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "critical"
+      }
+    ],
+    "tls.ts": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "high"
+      }
+    ],
+    "tls-env.ts": [
+      {
+        "line": 1,
+        "kind": "confirmed",
+        "severity": "high"
+      }
+    ],
+    "jwt-secret.ts": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "high"
+      }
+    ],
+    "bcrypt.ts": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "medium"
+      }
+    ],
+    "cookie.ts": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "medium"
+      },
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "medium"
+      }
+    ],
+    "md5.ts": [
+      {
+        "line": 3,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "cors.ts": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "medium"
+      }
+    ],
+    "verify.py": [
+      {
+        "line": 4,
+        "kind": "confirmed",
+        "severity": "high"
+      }
+    ],
+    "jwt.py": [
+      {
+        "line": 4,
+        "kind": "confirmed",
+        "severity": "critical"
+      }
+    ],
+    "md5.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "cors.py": [
+      {
+        "line": 4,
+        "kind": "confirmed",
+        "severity": "medium"
+      }
+    ]
+  },
+  "negative": [
+    "jwt-safe.ts",
+    "tls-ok.ts",
+    "bcrypt-ok.ts",
+    "cookie-ok.ts",
+    "cors-ok.ts",
+    "sha1-checksum.ts",
+    "verify-ok.py"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "ruleId": "ARC-SEC-008",
+  "slug": "unsafe-file-operation",
+  "positive": {
+    "read.ts": [
+      {
+        "line": 6,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "sendfile.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "open.py": [
+      {
+        "line": 5,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "extract.py": [
+      {
+        "line": 5,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ]
+  },
+  "negative": [
+    "basename.ts",
+    "contained.ts",
+    "constant.ts",
+    "secure.py",
+    "extract-safe.py"
+  ]
+}

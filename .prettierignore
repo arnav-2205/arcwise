@@ -1,0 +1,15 @@
+node_modules
+.next
+.data
+.vendor-dl
+coverage
+drizzle/meta
+package-lock.json
+public
+src/shaders
+docs/screenshots
+*.md
+fixtures
+.claude
+docker-compose.yml
+Dockerfile

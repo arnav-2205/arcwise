@@ -1,0 +1,47 @@
+{
+  "ruleId": "ARC-SEC-010",
+  "slug": "sensitive-data-logging",
+  "positive": {
+    "console.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "template.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "headers.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "print.py": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "logger.py": [
+      {
+        "line": 6,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ]
+  },
+  "negative": [
+    "literal.ts",
+    "counts.ts",
+    "masked.ts",
+    "safe.py"
+  ]
+}

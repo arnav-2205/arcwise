@@ -1,0 +1,24 @@
+{
+  "ruleId": "ARC-REL-003",
+  "slug": "http-no-timeout",
+  "positive": {
+    "no-timeout.py": [
+      {
+        "line": 4,
+        "kind": "confirmed",
+        "severity": "medium"
+      }
+    ],
+    "post.py": [
+      {
+        "line": 4,
+        "kind": "confirmed",
+        "severity": "medium"
+      }
+    ]
+  },
+  "negative": [
+    "timeout.py",
+    "commented.py"
+  ]
+}

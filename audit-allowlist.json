@@ -1,0 +1,26 @@
+{
+  "comment": "Production-dependency advisories (high or critical) that are known and NOT fixed yet. Each entry needs a reason and a review date; scripts/audit-check.mjs fails once a date passes or when any other high/critical advisory appears. Do not add entries to silence a new finding without reading it.",
+  "accepted": [
+    {
+      "id": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod (and @asteasolutions/zod-to-openapi, which depends on it)",
+      "title": "Zod can exhaust memory while validating oversized constrained collections (fixed in zod 4.6.6)",
+      "reason": "The fix is zod 4, a breaking migration of every schema in the project plus zod-to-openapi 9; not done in this release. Request bodies are size-limited by the HTTP layer, but that limit is large on API routes and the schemas were not audited one by one for unbounded arrays, so this is a real, partly mitigated risk, not a non-issue.",
+      "reviewBy": "2027-03-10"
+    },
+    {
+      "id": "GHSA-6g55-p6wh-862q",
+      "package": "postcss (bundled with next 15)",
+      "title": "postcss advisory",
+      "reason": "Build-time CSS tooling inside Next.js 15, run on this repository's own stylesheets, not on user input at runtime. The fix needs Next 16 (major).",
+      "reviewBy": "2027-03-10"
+    },
+    {
+      "id": "GHSA-r28c-9q8g-f849",
+      "package": "postcss (bundled with next 15)",
+      "title": "postcss advisory",
+      "reason": "Build-time CSS tooling inside Next.js 15, run on this repository's own stylesheets, not on user input at runtime. The fix needs Next 16 (major).",
+      "reviewBy": "2027-03-10"
+    }
+  ]
+}

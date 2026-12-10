@@ -1,0 +1,39 @@
+{
+  "ruleId": "ARC-SEC-005",
+  "slug": "insecure-deserialization",
+  "positive": {
+    "pickle.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "yaml.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "marshal.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "yaml-unsafe-loader.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ]
+  },
+  "negative": [
+    "safe-yaml.py",
+    "json.py",
+    "comment.py"
+  ]
+}

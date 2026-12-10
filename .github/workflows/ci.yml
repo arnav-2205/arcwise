@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'upgrade/**']
+  pull_request:
+  workflow_dispatch:
+
+# Cancel superseded runs for the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  # Tests never call real providers or require services; this makes accidental use fail loudly.
+  ANTHROPIC_API_KEY: ''
+  NODE_OPTIONS: --max-old-space-size=4096
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  quality:
+    name: Format, lint, types, tests (coverage), build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Formatting
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      # Unit, integration (real app over in-memory PGlite), HTTP security and loose performance guards. On Linux the
+      # symlink-traversal regression tests in tests/security/hardening execute (they skip on Windows without the
+      # symlink privilege); the next step fails the job if they were skipped here.
+      - name: Unit and integration tests with coverage
+        run: npx vitest run --coverage --reporter=default --reporter=json --outputFile.json=vitest-results.json
+      - name: Symlink regression tests must have run (not skipped) on Linux
+        run: |
+          node -e '
+            const r = require("./vitest-results.json");
+            const t = r.testResults.flatMap(f => f.assertionResults).filter(a => /symlink/i.test(a.fullName));
+            const skipped = t.filter(a => a.status !== "passed");
+            console.log(`symlink tests: ${t.length}, not passed: ${skipped.length}`);
+            if (!t.length || skipped.length) { for (const a of skipped) console.log(`  ${a.status}: ${a.fullName}`); process.exit(1); }
+          '
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+      - name: Production build (frontend)
+        run: npm run build
+
+  # Browser end-to-end tests: a production build served by `npm start` in embedded mode (PGlite in a temp dir, no model),
+  # driven by Playwright/Chromium. Kept as a separate job so a browser or runner problem is visible on its own.
+  e2e:
+    name: Browser end-to-end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Playwright tests (builds the app, starts it on a free port)
+        run: npm run test:e2e
+        env:
+          CI: '1'
+      - name: Upload Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+
+  dependencies:
+    name: Dependency vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: npm audit (production dependencies, high and above)
+        run: npm run audit:deps
+
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # gitleaks-action needs a (free) GITLEAKS_LICENSE secret when the repository belongs to an organization.
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  # Optional live checks against real Neon / Redis. Manual only (Actions tab -> Run workflow), never on forks, and the
+  # tests skip themselves when the secrets are not configured.
+  live-integration:
+    name: Live integration (optional, manual)
+    if: ${{ github.event_name == 'workflow_dispatch' && !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Neon / Redis integration tests (skipped when not configured)
+        run: npx vitest run tests/live --passWithNoTests
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          TEST_REDIS_URL: ${{ secrets.TEST_REDIS_URL }}

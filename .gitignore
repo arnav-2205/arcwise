@@ -8,3 +8,6 @@ next-env.d.ts
 .vendor-dl/
 .claude/
 tsconfig.tsbuildinfo
+coverage/
+test-results/
+playwright-report/

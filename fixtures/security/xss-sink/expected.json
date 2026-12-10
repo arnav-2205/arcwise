@@ -1,0 +1,48 @@
+{
+  "ruleId": "ARC-SEC-009",
+  "slug": "xss-sink",
+  "positive": {
+    "react.tsx": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "inner.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "write.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "markup.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "jinja.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ]
+  },
+  "negative": [
+    "inner-literal.ts",
+    "text.ts",
+    "sanitized.ts",
+    "react-ok.tsx",
+    "markup-literal.py"
+  ]
+}

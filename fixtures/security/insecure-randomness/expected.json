@@ -1,0 +1,40 @@
+{
+  "ruleId": "ARC-SEC-006",
+  "slug": "insecure-randomness",
+  "positive": {
+    "token.ts": [
+      {
+        "line": 1,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "return.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "token.py": [
+      {
+        "line": 4,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ],
+    "reset.py": [
+      {
+        "line": 3,
+        "kind": "potential",
+        "severity": "medium"
+      }
+    ]
+  },
+  "negative": [
+    "jitter.ts",
+    "shuffle.ts",
+    "sample.py",
+    "secrets.py"
+  ]
+}

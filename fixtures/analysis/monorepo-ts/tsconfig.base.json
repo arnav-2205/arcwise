@@ -1,0 +1,11 @@
+{
+  // shared options with comments, as real repos have
+  "compilerOptions": {
+    "target": "ES2022",
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": ["packages/core/src/*"],
+      "@legacy/*": ["packages/core/src/*", "packages/ui/src/*"],
+    },
+  },
+}

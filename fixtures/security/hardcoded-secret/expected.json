@@ -1,0 +1,48 @@
+{
+  "ruleId": "ARC-SEC-001",
+  "slug": "hardcoded-secret",
+  "positive": {
+    "anthropic.ts": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "critical"
+      }
+    ],
+    "aws.py": [
+      {
+        "line": 3,
+        "kind": "confirmed",
+        "severity": "critical"
+      }
+    ],
+    "generic.js": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "openrouter.ts": [
+      {
+        "line": 1,
+        "kind": "confirmed",
+        "severity": "critical"
+      }
+    ],
+    "pem.ts": [
+      {
+        "line": 1,
+        "kind": "confirmed",
+        "severity": "critical"
+      }
+    ]
+  },
+  "negative": [
+    "comment.ts",
+    "placeholder.ts",
+    "env.ts",
+    "env.py",
+    "docstring.py"
+  ]
+}

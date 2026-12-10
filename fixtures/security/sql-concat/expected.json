@@ -1,0 +1,49 @@
+{
+  "ruleId": "ARC-SEC-002",
+  "slug": "sql-concat",
+  "positive": {
+    "concat.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "template.ts": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "fstring.py": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "percent.py": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ],
+    "format.py": [
+      {
+        "line": 2,
+        "kind": "potential",
+        "severity": "high"
+      }
+    ]
+  },
+  "negative": [
+    "param.ts",
+    "tagged.ts",
+    "prose.ts",
+    "constant.ts",
+    "param.py",
+    "comment.py"
+  ]
+}

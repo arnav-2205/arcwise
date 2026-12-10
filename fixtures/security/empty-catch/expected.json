@@ -1,0 +1,32 @@
+{
+  "ruleId": "ARC-REL-001",
+  "slug": "empty-catch",
+  "positive": {
+    "empty.ts": [
+      {
+        "line": 4,
+        "kind": "confirmed",
+        "severity": "low"
+      }
+    ],
+    "promise.ts": [
+      {
+        "line": 2,
+        "kind": "confirmed",
+        "severity": "low"
+      }
+    ],
+    "pass.py": [
+      {
+        "line": 4,
+        "kind": "confirmed",
+        "severity": "low"
+      }
+    ]
+  },
+  "negative": [
+    "handled.ts",
+    "commented.ts",
+    "return.py"
+  ]
+}
