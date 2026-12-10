@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Square,
   Settings as Gear,
   ShieldAlert,
   X,
@@ -22,7 +23,6 @@ import { api, money, relTime, useMe, type AppConfig } from '../../lib/client';
 import type { Analysis, AnalysisSummary, Quality, Settings, Stage } from '../../lib/types';
 import { BrandMark } from '../Brand';
 import type { GNode } from '../graphTypes';
-import { STATUS } from '../RecentAnalyses';
 import SignIn from '../SignIn';
 import DockNav from '../DockNav';
 import World from '../World';
@@ -32,13 +32,22 @@ import { Ctx, type Sel, type Tab, type WS } from './context';
 import { SettingsDialog, ValidateDialog } from './Dialogs';
 import Drawer, { blastRadius } from './Drawer';
 import { CostList, isDismissed, OverviewList, RisksList, UnderstandList } from './lists';
+import { ancestorClusters, isClusterId } from '../graph/cluster';
+import { findCycles } from '../graph/cycles';
+import GraphControls from '../graph/GraphControls';
+import { itemsContaining, NO_FILTERS, searchFiles, type GraphFilters } from '../graph/query';
+import { buildMapView } from '../graph/view';
+import { CYCLE_COLOR, UNCERTAIN_EDGE } from '../graph/colors';
+import { filterHistory, isActiveStatus, isSampleRepo, statusInfo, type HistoryFilter } from '../history';
+import { HttpError, isUnsupported, request } from '../net';
 
 const Graph = dynamic(() => import('../Graph2D'), {
   ssr: false,
   loading: () => <div className="skel" style={{ position: 'absolute', inset: 0, borderRadius: 0 }} />,
 });
 
-const DEFAULT_SETTINGS: Settings = { currency: 'INR', fxRate: 83.5, fxAsOf: '2025-10-01', defaultDelta: 2 };
+// Until the server's settings load, show USD (no conversion), so no made-up exchange rate is presented as real.
+const DEFAULT_SETTINGS: Settings = { currency: 'USD', fxRate: 1, fxAsOf: '', defaultDelta: 2 };
 type Live = { status: Analysis['status']; error?: string; stages: Stage[]; recStatus: [string, Quality][]; progress: WS['replay'] };
 
 const SECTIONS: { key: Tab; label: string; icon: typeof Network }[] = [
@@ -53,6 +62,15 @@ export default function Workspace({ id }: { id: string }) {
   const me = useMe();
   const [a, setA] = useState<Analysis | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>({ text: '', status: 'all' });
+  const [cfgError, setCfgError] = useState(false);
+  const [cancelState, setCancelState] = useState<'idle' | 'busy' | 'unsupported' | 'error'>('idle');
+  const [expand, setExpand] = useState<string[]>([]);
+  const [filters, setFilters] = useState<GraphFilters>(NO_FILTERS);
+  const [findQuery, setFindQuery] = useState('');
   const [live, setLive] = useState<Live | null>(null);
   const [cfg, setCfg] = useState<AppConfig | null>(null);
   const [history, setHistory] = useState<AnalysisSummary[]>([]);
@@ -103,25 +121,40 @@ export default function Workspace({ id }: { id: string }) {
 
   const refresh = useCallback(async () => {
     try {
-      setA(await api<Analysis>(`/analyses/${id}`));
-    } catch {
-      setNotFound(true);
+      setA(await request<Analysis>(`/analyses/${id}`));
+      setLoadError(null);
+    } catch (e) {
+      // 404/403: it does not exist for this account. Anything else is a failure worth retrying.
+      if (e instanceof HttpError && (e.status === 404 || e.status === 403)) setNotFound(true);
+      else setLoadError((e as Error).message);
     }
   }, [id]);
+
+  const loadHistory = useCallback(() => {
+    request<AnalysisSummary[]>('/analyses')
+      .then(h => {
+        setHistory(h);
+        setHistoryError(null);
+        setHistoryLoaded(true);
+      })
+      .catch(e => setHistoryError((e as Error).message));
+  }, []);
+  const loadConfig = useCallback(() => {
+    request<AppConfig>('/config')
+      .then(c => {
+        setCfg(c);
+        setSettings(c.settings);
+        setCfgError(false);
+      })
+      .catch(() => setCfgError(true));
+  }, []);
 
   useEffect(() => {
     if (!signedIn) return;
     refresh();
-    api<AppConfig>('/config')
-      .then(c => {
-        setCfg(c);
-        setSettings(c.settings);
-      })
-      .catch(() => {});
-    api<AnalysisSummary[]>('/analyses')
-      .then(setHistory)
-      .catch(() => {});
-  }, [refresh, signedIn]);
+    loadConfig();
+    loadHistory();
+  }, [refresh, signedIn, loadConfig, loadHistory]);
 
   // Live progress over SSE; refetch the full analysis when a stage or a recommendation changes state
   useEffect(() => {
@@ -141,11 +174,8 @@ export default function Workspace({ id }: { id: string }) {
 
   // Keep the rail's history in step with this analysis' status
   useEffect(() => {
-    if (signedIn && a?.status)
-      api<AnalysisSummary[]>('/analyses')
-        .then(setHistory)
-        .catch(() => {});
-  }, [a?.status, signedIn]);
+    if (signedIn && a?.status) loadHistory();
+  }, [a?.status, signedIn, loadHistory]);
 
   // "/" focuses the command dock, Escape clears it
   useEffect(() => {
@@ -208,6 +238,20 @@ export default function Workspace({ id }: { id: string }) {
   const stages = live?.stages ?? a?.stages ?? [];
   const status = live?.status ?? a?.status;
 
+  // Cancel a queued or running analysis. The endpoint is new; a server without it answers 404/405.
+  const cancel = async () => {
+    setCancelState('busy');
+    try {
+      await request(`/analyses/${id}/cancel`, { method: 'POST' });
+      setCancelState('idle');
+      toast('Cancel requested. The analysis stops at the next safe point.');
+      refresh();
+    } catch (e) {
+      setCancelState(isUnsupported(e) ? 'unsupported' : 'error');
+      toast(isUnsupported(e) ? 'This server cannot cancel analyses yet.' : (e as Error).message);
+    }
+  };
+
   // ---------- graph mapping ----------
   const view = useMemo(() => {
     if (!a?.graph) return null;
@@ -257,8 +301,23 @@ export default function Workspace({ id }: { id: string }) {
         const other = drop && a.callSites.find(s => drop.flags.includes(`Redundant with ${s.fn}`));
         if (drop && other) arcs.push([drop.file, other.file]);
       }
-    return { g, edges: a.graph.edges.map(e => ({ from: e.from, to: e.to })), arcs };
+    return { g, arcs };
   }, [a, tab]);
+
+  const cycleInfo = useMemo(() => (a?.graph ? findCycles(a.graph.nodes.map(n => n.id), a.graph.edges) : null), [a?.graph]);
+  // What the map draws: filtered, clustered above 300 files, edges folded and marked (cycles, uncertain).
+  const map = useMemo(() => {
+    if (!a?.graph || !view || !cycleInfo) return null;
+    const styleOf = new Map(view.g.map(n => [n.id, n]));
+    const mv = buildMapView(a.graph.nodes, a.graph.edges, styleOf, { filters, expand, cycleInfo });
+    const arcs: [string, string][] = [];
+    for (const [x, y] of view.arcs) {
+      const ox = mv.ownerOf.get(x),
+        oy = mv.ownerOf.get(y);
+      if (ox && oy && ox !== oy) arcs.push([ox, oy]);
+    }
+    return { ...mv, arcs };
+  }, [a?.graph, view, cycleInfo, filters, expand]);
 
   const selFile = useMemo(() => {
     if (!a || !sel) return null;
@@ -274,8 +333,10 @@ export default function Workspace({ id }: { id: string }) {
   const graphIds = useMemo(() => new Set(a?.graph?.nodes.map(n => n.id) ?? []), [a]);
   const tourFile = tour && a?.graph ? a.graph.flows[tour.flow]?.steps[tour.step] : null;
 
-  const highlight = useMemo(() => {
+  const fileHighlight = useMemo(() => {
     if (!a?.graph) return null;
+    const fq = findQuery.trim();
+    if (fq) return new Set(searchFiles(a.graph.nodes, fq, 0).map(h => h.id));
     const q = search.trim().toLowerCase();
     if (q) {
       const s = new Set(a.graph.nodes.filter(n => `${n.id} ${n.summary}`.toLowerCase().includes(q)).map(n => n.id));
@@ -292,9 +353,23 @@ export default function Workspace({ id }: { id: string }) {
       if (e.to === selFile) s.add(e.from);
     }
     return s;
-  }, [a, search, tour, selFile, graphIds, tab, sel]);
+  }, [a, search, findQuery, tour, selFile, graphIds, tab, sel]);
+  // Highlights and focus are per file; on a clustered map they land on the folder that holds the file.
+  const highlight = useMemo(
+    () => (fileHighlight && map ? itemsContaining(fileHighlight, map.ownerOf) : fileHighlight),
+    [fileHighlight, map],
+  );
+  const focusFile = tourFile ?? (selFile && graphIds.has(selFile) ? selFile : null);
+  const focus = focusFile && map ? (map.ownerOf.get(focusFile) ?? null) : focusFile;
 
-  const focus = tourFile ?? (selFile && graphIds.has(selFile) ? selFile : null);
+  /** Open the folders around a file so it is drawn on its own, then select it. */
+  const reveal = useCallback(
+    (file: string) => {
+      setExpand(x => [...new Set([...x, ...ancestorClusters(file)])]);
+      select({ kind: 'node', id: file });
+    },
+    [select],
+  );
 
   /* ---------- states before the workspace ---------- */
   const shellTop = (
@@ -307,18 +382,38 @@ export default function Workspace({ id }: { id: string }) {
     return (
       <>
         {shellTop}
-        <div className="progress-page above">
+        <main className="progress-page above">
           <div className="progress-card">
             <SignIn me={me} next={`/a/${id}`} />
           </div>
-        </div>
+        </main>
+      </>
+    );
+  if (loadError && !a)
+    return (
+      <>
+        {shellTop}
+        <main className="progress-page above">
+          <div className="progress-card stack" role="alert">
+            <h2>Could not load this analysis</h2>
+            <p className="notice bad">{loadError}</p>
+            <div className="row">
+              <button className="btn btn-primary" onClick={refresh}>
+                Try again
+              </button>
+              <Link className="btn" href="/start">
+                Go to your analyses
+              </Link>
+            </div>
+          </div>
+        </main>
       </>
     );
   if (notFound)
     return (
       <>
         {shellTop}
-        <div className="progress-page above">
+        <main className="progress-page above">
           <div className="progress-card stack">
             <h2>No analysis with that id</h2>
             <p className="muted">It doesn&rsquo;t exist, or it belongs to another account.</p>
@@ -326,27 +421,46 @@ export default function Workspace({ id }: { id: string }) {
               Go to your analyses
             </Link>
           </div>
-        </div>
+        </main>
       </>
     );
   if (!a || !a.graph) {
-    const failed = status === 'failed';
+    const st = String(status ?? '');
+    const failed = st === 'failed';
+    const cancelled = st === 'cancelled' || st === 'canceled';
+    const done = stages.filter(s => s.status === 'done').length;
+    const runningStage = stages.find(s => s.status === 'running');
     return (
       <>
         {shellTop}
-        <div className="progress-page above">
+        <main className="progress-page above" aria-labelledby="progress-title">
           <div className="progress-card">
             <p className="xs dim mono">
               {a?.repo ?? 'Loading'}
               {a?.branch ? ` · ${a.branch}` : ''}
+              {a && (a.source === 'fixture' || isSampleRepo(a.repo)) ? ' · Sample' : ''}
             </p>
-            <h2 style={{ marginTop: 6 }}>{failed ? 'The analysis stopped' : 'Mapping the repository'}</h2>
-            {failed ? (
-              <div className="stack" style={{ marginTop: 16 }}>
-                <p className="notice bad">{live?.error ?? a?.error ?? 'Something went wrong.'}</p>
+            <h2 id="progress-title" style={{ marginTop: 6 }}>
+              {failed ? 'The analysis stopped' : cancelled ? 'The analysis was cancelled' : 'Mapping the repository'}
+            </h2>
+            {failed || cancelled ? (
+              <div className="stack" style={{ marginTop: 16 }} role={failed ? 'alert' : 'status'}>
+                {failed && <p className="notice bad">{live?.error ?? a?.error ?? 'Something went wrong.'}</p>}
+                {!!stages.length && (
+                  <ul className="stages" aria-label="Stages">
+                    {stages.map(s => (
+                      <li key={s.key} className={`stage ${s.status}`}>
+                        <span className="stage-icon">{s.status === 'done' && <Check size={10} strokeWidth={3} />}</span>
+                        <span>{s.label}</span>
+                        <span className="count">{s.status === 'failed' ? 'failed' : s.status === 'done' ? (s.count ?? 'done') : s.status}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <div className="row">
-                  <button className="btn btn-primary" onClick={reanalyze}>
-                    Run again
+                  <button className="btn btn-primary" onClick={reanalyze} disabled={!a}>
+                    <RefreshCw className="icon" aria-hidden />
+                    Retry
                   </button>
                   <Link className="btn" href="/start">
                     Pick another repository
@@ -355,7 +469,12 @@ export default function Workspace({ id }: { id: string }) {
               </div>
             ) : (
               <>
-                <ul className="stages">
+                <p className="sr" aria-live="polite">
+                  {stages.length
+                    ? `${done} of ${stages.length} steps done${runningStage ? `. Now: ${runningStage.label}` : ''}.`
+                    : 'Waiting for the analysis to start.'}
+                </p>
+                <ul className="stages" aria-label="Stages">
                   {(stages.length
                     ? stages
                     : Array.from({ length: 7 }, (_, i) => ({ key: String(i), label: '', status: 'pending' }) as unknown as Stage)
@@ -364,14 +483,33 @@ export default function Workspace({ id }: { id: string }) {
                       <span className="stage-icon">{s.status === 'done' && <Check size={10} strokeWidth={3} />}</span>
                       <span>{s.label || <span className="skel" style={{ display: 'inline-block', height: 9, width: 160 }} />}</span>
                       {s.status === 'running' && !s.count ? <span className="skel" /> : <span className="count">{s.count ?? ''}</span>}
+                      {s.label && <span className="sr">{s.status}</span>}
                     </li>
                   ))}
                 </ul>
                 <p className="hint">The map opens as soon as the structure is ready. Risks and costs keep filling in after that.</p>
+                {a && isActiveStatus(st) && (
+                  <div className="row" style={{ marginTop: 14 }}>
+                    <button className="btn btn-sm" onClick={cancel} disabled={cancelState === 'busy' || cancelState === 'unsupported'}>
+                      <Square className="icon" aria-hidden />
+                      {cancelState === 'busy' ? 'Cancelling…' : 'Cancel analysis'}
+                    </button>
+                    {cancelState === 'unsupported' && (
+                      <span className="small muted" role="status">
+                        This server cannot cancel analyses yet.
+                      </span>
+                    )}
+                  </div>
+                )}
               </>
             )}
           </div>
-        </div>
+        </main>
+        {toastMsg && (
+          <div className="toast" role="status">
+            {toastMsg}
+          </div>
+        )}
       </>
     );
   }
@@ -414,6 +552,16 @@ export default function Workspace({ id }: { id: string }) {
             [SEV_COLOR.critical, 'arc = redundant'] as const,
           ]
         : LAYERS.filter(l => a.graph!.nodes.some(n => n.layer === l.key)).map(l => [l.color, l.name] as const);
+  // Edge and shape keys for the map, shown only when they occur
+  const hasUncertain = a.graph.edges.some(e => e.certainty && e.certainty !== 'resolved');
+  const shapeLegend: { kind: 'dash' | 'line' | 'square'; color: string; label: string }[] = [
+    ...(map?.clustered ? [{ kind: 'square' as const, color: UNCERTAIN_EDGE, label: 'folder (click to open)' }] : []),
+    ...(map?.cycles.files.size ? [{ kind: 'line' as const, color: CYCLE_COLOR, label: 'import cycle' }] : []),
+    ...(hasUncertain ? [{ kind: 'dash' as const, color: UNCERTAIN_EDGE, label: 'heuristic or unresolved link' }] : []),
+  ];
+  const historyShown = filterHistory(history, historyFilter);
+  const sample = a.source === 'fixture' || isSampleRepo(a.repo);
+  const statusNow = statusInfo(a.status);
 
   return (
     <Ctx.Provider value={ctx}>
@@ -462,15 +610,59 @@ export default function Workspace({ id }: { id: string }) {
                 <Plus className="icon" aria-hidden />
                 New analysis
               </Link>
-              {history.slice(0, 20).map(h => (
+              {history.length > 5 && (
+                <div className="rail-filter">
+                  <label className="sr" htmlFor="rail-history-q">
+                    Filter analyses by repository
+                  </label>
+                  <input
+                    id="rail-history-q"
+                    className="input input-sm"
+                    placeholder="Filter by repository"
+                    value={historyFilter.text}
+                    onChange={e => setHistoryFilter(f => ({ ...f, text: e.target.value }))}
+                  />
+                  <label className="sr" htmlFor="rail-history-status">
+                    Filter analyses by status
+                  </label>
+                  <select
+                    id="rail-history-status"
+                    className="select input-sm"
+                    value={historyFilter.status}
+                    onChange={e => setHistoryFilter(f => ({ ...f, status: e.target.value as HistoryFilter['status'] }))}
+                  >
+                    <option value="all">All</option>
+                    <option value="active">Running</option>
+                    <option value="done">Ready</option>
+                    <option value="failed">Failed</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+              )}
+              {historyError && (
+                <p className="small error-text" role="alert">
+                  Could not load your analyses.{' '}
+                  <button className="btn btn-quiet btn-xs" onClick={loadHistory}>
+                    Retry
+                  </button>
+                </p>
+              )}
+              {!historyLoaded && !historyError && <div className="skel" style={{ height: 32 }} aria-label="Loading analyses" />}
+              {historyLoaded && !historyShown.length && (
+                <p className="xs dim" style={{ padding: '4px 10px' }}>
+                  {history.length ? 'No analysis matches.' : 'No analyses yet.'}
+                </p>
+              )}
+              {historyShown.slice(0, 20).map(h => (
                 <Link key={h.id} className="nav-row" href={`/a/${h.id}`} aria-current={h.id === a.id ? 'page' : undefined}>
                   <span className="label-2">
                     <span className="mono" style={{ fontSize: '.82rem' }}>
                       {h.repo}
                     </span>
                     <small>
+                      {isSampleRepo(h.repo) ? 'Sample · ' : ''}
                       {h.branch} · {relTime(h.createdAt)}
-                      {h.status !== 'done' ? ` · ${STATUS[h.status][1]}` : ''}
+                      {h.status !== 'done' ? ` · ${statusInfo(h.status).label}` : ''}
                     </small>
                   </span>
                 </Link>
@@ -498,14 +690,24 @@ export default function Workspace({ id }: { id: string }) {
         </nav>
 
         {/* ---------- main: header, reading pane + map, command dock ---------- */}
-        <div className="main">
+        <main className="main">
           <header className="main-head">
             <h1>{a.repo}</h1>
             <span className="meta">
               {a.branch}
               {a.commit && a.commit !== 'fixture' ? ` @ ${a.commit.slice(0, 7)}` : ''}
             </span>
-            <span className={`pill ${STATUS[a.status][0]}`}>{STATUS[a.status][1]}</span>
+            {sample && (
+              <span className="pill syn" title="A bundled sample repository, not one of yours">
+                Sample
+              </span>
+            )}
+            <span className={`pill ${statusNow.cls}`}>{statusNow.label}</span>
+            {cfgError && (
+              <button className="btn btn-quiet btn-xs warn" onClick={loadConfig} title="Settings could not be loaded; amounts show in USD">
+                Settings not loaded. Retry
+              </button>
+            )}
             <span className="spacer" />
             <div className="seg" role="group" aria-label="Currency">
               {(['INR', 'USD'] as const).map(c => (
@@ -537,9 +739,34 @@ export default function Workspace({ id }: { id: string }) {
             )}
           </header>
           {pending.length > 0 && status !== 'failed' ? (
-            <div className="strip" role="status">
+            <div className="strip" role="status" aria-live="polite">
               <span className="skel" />
               <span>{pending.map(s => s.label).join(', ')}. Results appear as each step finishes.</span>
+              {isActiveStatus(String(status)) && (
+                <button
+                  className="btn btn-quiet btn-xs"
+                  style={{ marginLeft: 'auto' }}
+                  onClick={cancel}
+                  disabled={cancelState === 'busy' || cancelState === 'unsupported'}
+                >
+                  <Square className="icon" aria-hidden />
+                  {cancelState === 'unsupported' ? 'Cancel not available' : 'Cancel'}
+                </button>
+              )}
+            </div>
+          ) : stages.some(s => s.status === 'failed') ? (
+            <div className="strip" role="alert">
+              <span>
+                {stages
+                  .filter(s => s.status === 'failed')
+                  .map(s => s.label)
+                  .join(', ')}{' '}
+                failed. The results below are incomplete.
+              </span>
+              <button className="btn btn-quiet btn-xs" style={{ marginLeft: 'auto' }} onClick={reanalyze}>
+                <RefreshCw className="icon" aria-hidden />
+                Retry
+              </button>
             </div>
           ) : (
             <div />
@@ -567,20 +794,42 @@ export default function Workspace({ id }: { id: string }) {
                 if (e.key === 'ArrowRight') setReadingW(w => Math.min(760, w + 24));
               }}
             />
-            <section className="map" aria-label="3D map of the repository. Drag to rotate, scroll to zoom, click a node to open it.">
-              {view && (
+            <section
+              className="map"
+              aria-label="Map of the repository. Drag to pan, scroll to zoom, click a node to open it. Use Find a file or the list for keyboard access."
+            >
+              {map && (
                 <Graph
-                  nodes={view.g}
-                  edges={view.edges}
+                  nodes={map.nodes}
+                  edges={map.edges}
                   layers={LAYERS}
-                  arcs={view.arcs}
+                  arcs={map.arcs}
                   highlight={highlight}
                   selected={focus}
                   focus={focus}
-                  onSelect={nid => select(nid ? { kind: 'node', id: nid } : null)}
+                  onSelect={nid => {
+                    if (nid && isClusterId(nid)) setExpand(x => (x.includes(nid) ? x : [...x, nid]));
+                    else select(nid ? { kind: 'node', id: nid } : null);
+                  }}
                   interactive
                   zoom
                   autoRotate={0.04}
+                />
+              )}
+              {map && (
+                <GraphControls
+                  files={a.graph.nodes}
+                  layers={LAYERS}
+                  filters={filters}
+                  setFilters={setFilters}
+                  counts={map.counts}
+                  cycleFiles={map.cycles.files.size}
+                  expanded={expand}
+                  refused={map.refused}
+                  onCollapse={cid => setExpand(x => (cid ? x.filter(e => e !== cid && !e.startsWith(cid + '/')) : []))}
+                  onPick={reveal}
+                  query={findQuery}
+                  setQuery={setFindQuery}
                 />
               )}
               <div className="legend" aria-label="Legend">
@@ -590,8 +839,14 @@ export default function Workspace({ id }: { id: string }) {
                     {l}
                   </span>
                 ))}
+                {shapeLegend.map(s => (
+                  <span key={s.label}>
+                    <i className={`legend-${s.kind}`} style={{ borderColor: s.color }} aria-hidden />
+                    {s.label}
+                  </span>
+                ))}
               </div>
-              <p className="map-help">Drag to rotate · scroll to zoom · click a node</p>
+              <p className="map-help">Drag to pan · scroll to zoom · click a node</p>
               <Drawer />
             </section>
           </div>
@@ -630,7 +885,7 @@ export default function Workspace({ id }: { id: string }) {
               <span>Matches light up on the map and filter the list on the left.</span>
             </div>
           </div>
-        </div>
+        </main>
       </div>
       {validate && <ValidateDialog recId={validate} onClose={() => setValidate(null)} />}
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} onSaved={setSettings} me={me} />}
