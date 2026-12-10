@@ -5,6 +5,7 @@
  */
 import express, { type Express } from 'express';
 import '../http/types';
+import { docsRouter } from '../api/docs';
 import { authenticate } from '../authn';
 import { errorHandler, notFoundHandler } from '../http/errors';
 import { requireSameOrigin } from '../http/csrf';
@@ -45,6 +46,9 @@ export function buildApp(rt: Runtime, opts: AppOptions = {}): Express {
   app.use(opsRoutes(rt));
   app.use(authenticate({ store: rt.data.auth, isProd: rt.env.isProd, log: rt.log }));
   app.use('/auth', authRoutes(rt));
+  // OpenAPI document + Swagger UI (public, read-only): /api/v1/openapi.json, /api/openapi.json, /api/v1/docs, /api/docs.
+  app.use('/api/v1', docsRouter('/api/v1'));
+  app.use('/api', docsRouter('/api'));
   const ops = opsRoutes(rt);
   const api = apiRouter(rt);
   app.use(['/api/v1', '/api'], ops, api);
