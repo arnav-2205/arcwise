@@ -1,6 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import type { Diff, Quality, Severity } from '../lib/types';
+import { EVIDENCE_CLASS, EVIDENCE_LABEL, type Evidence } from './labels';
 import { QUALITY_LABEL } from './theme';
 
 export const QualityPill = ({ q }: { q: Quality }) => (
@@ -11,6 +12,21 @@ export const QualityPill = ({ q }: { q: Quality }) => (
 );
 export const SevPill = ({ s }: { s: Severity }) => <span className={`pill sev-${s}`}>{s}</span>;
 export const Est = ({ children = 'estimated' }: { children?: ReactNode }) => <span className="pill est">{children}</span>;
+
+/** Evidence level of a money or quality figure: estimated, measured, validated, inconclusive, failed, testing. */
+export const EvidencePill = ({ e }: { e: Evidence }) => (
+  <span className={`pill ${EVIDENCE_CLASS[e]}`}>
+    {e !== 'estimated' && <span className="dot" />}
+    {EVIDENCE_LABEL[e]}
+  </span>
+);
+
+/** Shown next to a cost when the model's price was never confirmed against the provider's page. */
+export const UnverifiedPrice = () => (
+  <span className="pill est" title="This model's price was typed in, not confirmed against the provider's pricing page">
+    unverified price
+  </span>
+);
 
 export function CodeBlock({ lines, start = 1, hl, wrap }: { lines: string[]; start?: number; hl?: [number, number]; wrap?: boolean }) {
   return (

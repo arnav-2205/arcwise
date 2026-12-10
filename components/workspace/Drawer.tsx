@@ -4,7 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, compact } from '../../lib/client';
 import type { Analysis, FeedbackStatus, Finding, GraphNode } from '../../lib/types';
 import { layerOf, SEV_RANK } from '../theme';
-import { CIChart, CodeBlock, DiffBlock, Est, QualityPill, SevPill } from '../ui';
+import { cweUrl, KIND_LABEL } from '../findings';
+import { ASSUMPTION_BASIS, experimentsOf, moneyText, priceUnverified, recMoney, siteCostEvidence, validationOutcome, volumeBasisText } from '../labels';
+import { headlineSavings } from '../../lib/savings';
+import { CIChart, CodeBlock, DiffBlock, Est, EvidencePill, QualityPill, SevPill, UnverifiedPrice } from '../ui';
 import { useWS } from './context';
 import { isDismissed } from './lists';
 
@@ -92,7 +95,14 @@ export default function Drawer() {
     document.body.style.userSelect = 'none';
   };
   return (
-    <aside className="drawer" aria-label="Details" style={{ width: `min(${w}px, 96%)` }}>
+    <aside
+      className="drawer"
+      aria-label="Details"
+      style={{ width: `min(${w}px, 96%)` }}
+      onKeyDown={e => {
+        if (e.key === 'Escape') select(null);
+      }}
+    >
       <div
         className="drawer-grip"
         role="separator"
@@ -142,6 +152,7 @@ function NodeDetail({ id }: { id: string }) {
         <span className="pill">{n.language}</span>
         <span className="pill num">{n.loc} lines</span>
         {changed && <span className="pill testing">{changed} since last analysis</span>}
+        {n.inCycle && <span className="pill sev-high">In an import cycle</span>}
       </div>
       <p className="xs dim" style={{ overflowWrap: 'anywhere' }}>
         {n.id}
@@ -291,10 +302,39 @@ function FindingDetail({ id }: { id: string }) {
       <h2>{f.title}</h2>
       <div className="drawer-head">
         <SevPill s={f.severity} />
+        {f.kind && (
+          <span
+            className={`pill${f.kind === 'potential' ? ' est' : ''}`}
+            title={
+              f.kind === 'confirmed'
+                ? 'The code evidence alone shows the issue'
+                : 'Depends on context the analyser cannot see; check before acting'
+            }
+          >
+            {KIND_LABEL[f.kind]}
+          </span>
+        )}
         <span className="pill">{f.confidence} confidence</span>
         <span className="pill">{f.category}</span>
         <span className="pill">{f.source === 'llm' ? 'AI review' : 'Rule'}</span>
       </div>
+      {(f.ruleId || f.cwe) && (
+        <p className="xs dim mono" style={{ marginBottom: 6 }}>
+          {f.ruleId ?? f.rule}
+          {f.cwe && (
+            <>
+              {' · '}
+              {cweUrl(f.cwe) ? (
+                <a href={cweUrl(f.cwe)!} target="_blank" rel="noreferrer">
+                  {f.cwe}
+                </a>
+              ) : (
+                f.cwe
+              )}
+            </>
+          )}
+        </p>
+      )}
       {isNode ? (
         <button className="chip" onClick={() => select({ kind: 'node', id: f.file })}>
           {f.file}:{ln}
@@ -320,6 +360,12 @@ function FindingDetail({ id }: { id: string }) {
         <p className="muted small" style={{ marginTop: 8 }}>
           {f.note}
         </p>
+      )}
+      {f.remediation && (
+        <>
+          <h4>How to fix it</h4>
+          <p className="prose">{f.remediation}</p>
+        </>
       )}
       {f.fix && (
         <>
@@ -397,6 +443,7 @@ function SiteDetail({ id }: { id: string }) {
         <QualityPill q={s.quality} />
         <span className="pill">{s.provider}</span>
         <span className="pill">{s.api}</span>
+        {priceUnverified(s) && <UnverifiedPrice />}
       </div>
       <button className="chip" onClick={() => select({ kind: 'node', id: s.file })}>
         {s.file}:{s.lines[0]}
@@ -404,7 +451,9 @@ function SiteDetail({ id }: { id: string }) {
       <div className="stat-grid" style={{ marginTop: 16 }}>
         <div className="stat">
           <b className="num">{s.monthlyCostUsd == null ? '—' : fmt(s.monthlyCostUsd)}</b>
-          <span>per month{s.callsSource !== 'usage' ? ', estimated' : ''}</span>
+          <span>
+            per month, {siteCostEvidence(s)} {volumeBasisText(s.callsSource, s.callsPerMonth)}
+          </span>
         </div>
         <div className="stat">
           <b className="num">{s.monthlyCostUsd != null && total ? `${((s.monthlyCostUsd / total) * 100).toFixed(0)}%` : '—'}</b>
@@ -528,6 +577,12 @@ function RecDetail({ id }: { id: string }) {
   const s = a.callSites.find(c => c.id === r.siteId);
   const v = a.validations.find(x => x.id === r.validationId);
   const running = replay?.recId === r.id ? replay : null;
+  const entry =
+    headlineSavings(a.recommendations, a.ledger, experimentsOf(a)).validated.entries.find(e => e.recId === r.id && e.perCallSavingUsd != null) ??
+    null;
+  const m = recMoney(r, v, entry, s);
+  const ex = r.explanation;
+  const outcome = v ? validationOutcome(v) : null;
   return (
     <>
       <h2>{r.title}</h2>
@@ -542,33 +597,58 @@ function RecDetail({ id }: { id: string }) {
         </button>
       )}
       <div className="metric" style={{ marginTop: 6 }}>
-        {r.status === 'proven' && v ? (
-          <>
-            <b className="num ok">{fmt(v.monthlySaving)}</b>
-            <span>saved per month, verified by replay</span>
-          </>
-        ) : r.status === 'atrisk' ? (
-          <>
-            <b className="bad">Not counted</b>
-            <span>quality dropped more than the limit</span>
-          </>
-        ) : r.saving ? (
-          <>
-            <b className="num">
-              {fmt(r.saving.low)} to {fmt(r.saving.high)}
-            </b>
-            <span>per month, estimated, not yet counted</span>
-          </>
+        <span className="row">{m.evidence !== 'none' && <EvidencePill e={m.evidence} />}</span>
+        {m.low != null && m.high != null ? (
+          <b className={`num${m.evidence === 'validated' ? ' ok' : ''}`}>
+            {m.low === m.high ? fmt(m.low) : `${fmt(m.low)} to ${fmt(m.high)}`}
+          </b>
         ) : (
-          <>
-            <b>No saving claimed</b>
-            <span>this change caps risk rather than cost</span>
-          </>
+          <b className={m.evidence === 'failed' ? 'bad' : undefined}>{m.evidence === 'failed' ? 'Not counted' : 'No amount'}</b>
+        )}
+        <span>{m.low != null ? m.note : moneyText(m, fmt)}</span>
+        {s && priceUnverified(s) && (
+          <span className="xs dim">
+            <UnverifiedPrice /> the price for {s.model} was not confirmed against the provider&rsquo;s page.
+          </span>
         )}
       </div>
       <p className="prose" style={{ marginTop: 14 }}>
-        {r.detail}
+        {ex?.problem ?? r.detail}
       </p>
+      {ex && (
+        <>
+          <h4>Proposal</h4>
+          <p className="prose">{ex.proposal}</p>
+          {!!ex.assumptions.length && (
+            <>
+              <h4>Assumptions behind the estimate</h4>
+              <dl className="kv explain">
+                {ex.assumptions.map((x, i) => (
+                  <div key={i} style={{ display: 'contents' }}>
+                    <dt>{x.label}</dt>
+                    <dd>
+                      {typeof x.value === 'number' ? x.value.toLocaleString('en-US') : x.value}{' '}
+                      <span className={x.basis === 'assumed' ? 'warn' : 'dim'}>({ASSUMPTION_BASIS[x.basis] ?? x.basis})</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
+          <dl className="kv explain" style={{ marginTop: 10 }}>
+            <dt>Risk to quality</dt>
+            <dd>
+              {ex.qualityRisk.level}: {ex.qualityRisk.reason}
+            </dd>
+            <dt>Confidence</dt>
+            <dd>
+              {ex.confidence.level}: {ex.confidence.reason}
+            </dd>
+            <dt>Before it counts</dt>
+            <dd>{ex.evaluationRequirement}</dd>
+          </dl>
+        </>
+      )}
       {(r.change.del.length > 0 || r.change.add.length > 0) && (
         <>
           <h4>The change</h4>
@@ -589,6 +669,11 @@ function RecDetail({ id }: { id: string }) {
         <div className="skel" style={{ height: 40 }} />
       ) : v ? (
         <div className="stack">
+          {outcome && (
+            <p className="small">
+              Replay outcome: <EvidencePill e={outcome} />
+            </p>
+          )}
           <CIChart mean={v.meanDiff} ci={v.ci} delta={v.delta} />
           <dl className="kv">
             <dt>Inputs</dt>

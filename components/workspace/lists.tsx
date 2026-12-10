@@ -13,24 +13,43 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { api, basename, compact, shortDate } from '../../lib/client';
-import { headlineSavings, mid } from '../../lib/savings';
+import { headlineSavings, mid, type Headline } from '../../lib/savings';
 import type { Analysis, Finding, Severity } from '../../lib/types';
-import { LAYERS, SEV_COLOR, SEV_RANK } from '../theme';
-import { Empty, Est, QualityPill, SevPill } from '../ui';
+import { DEFAULT_FINDING_QUERY, filterFindings, KIND_LABEL, type FindingQuery } from '../findings';
+import { experimentsOf, moneyText, priceUnverified, recMoney, siteCostEvidence, volumeBasisText } from '../labels';
+import { LAYERS, SEV_COLOR } from '../theme';
+import { Empty, Est, EvidencePill, QualityPill, SevPill, UnverifiedPrice } from '../ui';
 import { useWS } from './context';
 
 export const isDismissed = (a: Analysis, f: Finding) => a.feedback[f.id] === 'false_positive' || a.feedback[f.id] === 'fixed';
 export const totalCost = (a: Analysis) => a.callSites.reduce((s, c) => s + (c.monthlyCostUsd ?? 0), 0);
 const lines = (f: Finding) => (f.lines[0] === f.lines[1] ? `${f.lines[0]}` : `${f.lines[0]}-${f.lines[1]}`);
 
+/** Validated and estimated savings side by side, never added together, with the volume basis stated. */
+function SavingsLine({ h, fmt, siteCount }: { h: Headline; fmt: (usd: number) => string; siteCount?: number }) {
+  const est = h.estimatedUnvalidated;
+  return (
+    <span className="row wrap-ok small num" style={{ gap: 12 }}>
+      {siteCount != null && <span className="muted">{siteCount} AI call sites</span>}
+      <span className={h.validated.monthlyUsd > 0 ? 'ok' : 'muted'} title={h.validated.label}>
+        {fmt(h.validated.monthlyUsd)} validated saving{h.validated.includesAssumedVolume ? ' (at an assumed or unrecorded volume)' : ''}
+      </span>
+      <span className="muted">
+        {est.siteCount ? `${fmt(est.low)} to ${fmt(est.high)} estimated, not validated` : 'no estimated saving'}
+      </span>
+    </span>
+  );
+}
+
 /* ---------------- Overview ---------------- */
 export function OverviewList() {
   const { a, fmt, setTab, cfg } = useWS();
   const active = a.findings.filter(f => !isDismissed(a, f));
   const sev = (s: Severity) => active.filter(f => f.severity === s).length;
-  const h = headlineSavings(a.recommendations, a.ledger);
+  const h = headlineSavings(a.recommendations, a.ledger, experimentsOf(a));
   const unknownPrice = a.callSites.filter(s => s.monthlyCostUsd == null).length;
-  const allUsage = a.callSites.length > 0 && a.callSites.every(s => s.callsSource === 'usage');
+  const unverified = a.callSites.filter(priceUnverified).length;
+  const allUsage = a.callSites.length > 0 && a.callSites.every(s => siteCostEvidence(s) === 'measured');
   return (
     <>
       <p className="kicker">Overview</p>
@@ -86,14 +105,15 @@ export function OverviewList() {
         <button className="metric" onClick={() => setTab('cost')}>
           <span className="row muted small">
             <Coins className="icon" aria-hidden />
-            AI cost per month{!allUsage && <Est />}
+            AI cost per month <EvidencePill e={allUsage ? 'measured' : 'estimated'} />
           </span>
           <b className="num">{fmt(totalCost(a))}</b>
-          <span className="row wrap-ok small num" style={{ gap: 12 }}>
-            <span className="muted">{a.callSites.length} AI call sites</span>
-            <span className="ok">{fmt(h.proven)} proven</span>
-            <span className="muted">{fmt(h.unvalidated)} not yet validated</span>
-          </span>
+          <SavingsLine h={h} fmt={fmt} siteCount={a.callSites.length} />
+          {unverified > 0 && (
+            <span className="xs dim">
+              {unverified} call site{unverified > 1 ? 's use' : ' uses'} a price that was not confirmed against the provider&rsquo;s page.
+            </span>
+          )}
           {unknownPrice > 0 && (
             <span className="xs dim">
               {unknownPrice} call site{unknownPrice > 1 ? 's have' : ' has'} no known price and {unknownPrice > 1 ? 'are' : 'is'} not in
@@ -229,6 +249,7 @@ export function UnderstandList() {
                 >
                   <span className="item-title">{n.name}</span>
                   <span className="item-path">{n.id}</span>
+                  {n.inCycle && <span className="item-meta warn">In an import cycle</span>}
                 </button>
               ))}
               {items.length > 300 && <p className="xs dim">{items.length - 300} more. Use search to narrow the list.</p>}
@@ -248,30 +269,12 @@ export function UnderstandList() {
 /* ---------------- Risks ---------------- */
 export function RisksList() {
   const { a, sel, select, search } = useWS();
-  const [sev, setSev] = useState<Severity | 'all'>('all');
-  const [source, setSource] = useState<'all' | 'rule' | 'llm'>('all');
-  const [sort, setSort] = useState<'severity' | 'confidence' | 'category'>('severity');
-  const [showDismissed, setShowDismissed] = useState(false);
-  const conf = { high: 3, medium: 2, low: 1 };
-  const q = search.trim().toLowerCase();
-  const list = useMemo(
-    () =>
-      a.findings
-        .filter(
-          f => (sev === 'all' || f.severity === sev) && (source === 'all' || f.source === source) && (showDismissed || !isDismissed(a, f)),
-        )
-        .filter(f => !q || `${f.title} ${f.file} ${f.category}`.toLowerCase().includes(q))
-        .sort((x, y) =>
-          sort === 'severity'
-            ? SEV_RANK[y.severity] - SEV_RANK[x.severity] || conf[y.confidence] - conf[x.confidence]
-            : sort === 'confidence'
-              ? conf[y.confidence] - conf[x.confidence] || SEV_RANK[y.severity] - SEV_RANK[x.severity]
-              : x.category.localeCompare(y.category),
-        ),
-    [a, sev, source, sort, showDismissed, q],
-  );
+  const [q, setQ] = useState<FindingQuery>(DEFAULT_FINDING_QUERY);
+  const set = <K extends keyof FindingQuery>(k: K, v: FindingQuery[K]) => setQ(x => ({ ...x, [k]: v }));
+  const list = useMemo(() => filterFindings(a.findings, q, f => isDismissed(a, f), search), [a, q, search]);
   const active = a.findings.filter(f => !isDismissed(a, f));
   const dismissed = a.findings.length - active.length;
+  const hasKind = a.findings.some(f => f.kind);
   return (
     <>
       <h2>Where it might break</h2>
@@ -279,15 +282,42 @@ export function RisksList() {
         {active.length} open finding{active.length === 1 ? '' : 's'}. Each one cites a file and line range that were checked against the
         code. Select one to see what depends on it.
       </p>
-      <div className="toolbar">
+      <label className="sr" htmlFor="finding-q">
+        Search findings
+      </label>
+      <input
+        id="finding-q"
+        className="input input-sm list-search"
+        type="search"
+        placeholder="Search title, file, rule id or CWE"
+        value={q.text}
+        onChange={e => set('text', e.target.value)}
+      />
+      <div className="toolbar" role="group" aria-label="Severity">
         {(['all', 'critical', 'high', 'medium', 'low'] as const).map(s => (
-          <button key={s} className="toggle-chip" aria-pressed={sev === s} onClick={() => setSev(s)}>
+          <button key={s} className="toggle-chip" aria-pressed={q.severity === s} onClick={() => set('severity', s)}>
             {s === 'all' ? 'All' : `${s[0].toUpperCase() + s.slice(1)} ${active.filter(f => f.severity === s).length}`}
           </button>
         ))}
       </div>
-      <div className="toolbar">
-        <span>Source</span>
+      <div className="toolbar" role="group" aria-label="Kind and source">
+        {hasKind && (
+          <>
+            <span>Kind</span>
+            {(
+              [
+                ['all', 'All'],
+                ['confirmed', 'Confirmed'],
+                ['potential', 'Potential'],
+              ] as const
+            ).map(([k, l]) => (
+              <button key={k} className="toggle-chip" aria-pressed={q.kind === k} onClick={() => set('kind', k)}>
+                {l}
+              </button>
+            ))}
+          </>
+        )}
+        <span style={{ marginLeft: hasKind ? 8 : 0 }}>Source</span>
         {(
           [
             ['all', 'All'],
@@ -295,28 +325,35 @@ export function RisksList() {
             ['llm', 'AI review'],
           ] as const
         ).map(([k, l]) => (
-          <button key={k} className="toggle-chip" aria-pressed={source === k} onClick={() => setSource(k)}>
+          <button key={k} className="toggle-chip" aria-pressed={q.source === k} onClick={() => set('source', k)}>
             {l}
           </button>
         ))}
-        <span style={{ marginLeft: 8 }}>Sort</span>
+      </div>
+      <div className="toolbar" role="group" aria-label="Sort">
+        <span>Sort</span>
         {(
           [
             ['severity', 'Severity'],
             ['confidence', 'Confidence'],
             ['category', 'Category'],
+            ['rule', 'Rule'],
+            ['file', 'File'],
           ] as const
         ).map(([k, l]) => (
-          <button key={k} className="toggle-chip" aria-pressed={sort === k} onClick={() => setSort(k)}>
+          <button key={k} className="toggle-chip" aria-pressed={q.sort === k} onClick={() => set('sort', k)}>
             {l}
           </button>
         ))}
       </div>
       {dismissed > 0 && (
-        <button className="btn btn-quiet btn-xs" onClick={() => setShowDismissed(!showDismissed)}>
-          {showDismissed ? 'Hide' : 'Show'} {dismissed} marked fixed or false positive
+        <button className="btn btn-quiet btn-xs" onClick={() => set('showDismissed', !q.showDismissed)}>
+          {q.showDismissed ? 'Hide' : 'Show'} {dismissed} marked fixed or false positive
         </button>
       )}
+      <p className="sr" aria-live="polite">
+        {list.length} finding{list.length === 1 ? '' : 's'} shown
+      </p>
       <div className="rows" style={{ marginTop: 10 }}>
         {list.map(f => (
           <button
@@ -333,8 +370,11 @@ export function RisksList() {
               {f.file}:{lines(f)}
             </span>
             <span className="item-meta">
-              <span>{f.category}</span>
+              {f.ruleId && <span className="mono">{f.ruleId}</span>}
+              {f.kind && <span>{KIND_LABEL[f.kind]}</span>}
               <span>{f.confidence} confidence</span>
+              <span>{f.category}</span>
+              {f.cwe && <span className="mono">{f.cwe}</span>}
               <span>{f.source === 'llm' ? 'AI review' : 'Rule'}</span>
               {a.feedback[f.id] && (
                 <span className="ok">{{ accepted: 'Accepted', false_positive: 'False positive', fixed: 'Fixed' }[a.feedback[f.id]]}</span>
@@ -360,12 +400,14 @@ export function CostList() {
   const { a, fmt, sel, select, search } = ws;
   const [view, setView] = useState<CostView>('sites');
   const total = totalCost(a);
-  const h = headlineSavings(a.recommendations, a.ledger);
+  const experiments = experimentsOf(a);
+  const h = headlineSavings(a.recommendations, a.ledger, experiments);
   const q = search.trim().toLowerCase();
   const sites = [...a.callSites]
     .filter(s => !q || `${s.fn} ${s.file} ${s.model} ${s.provider}`.toLowerCase().includes(q))
     .sort((x, y) => (y.monthlyCostUsd ?? -1) - (x.monthlyCostUsd ?? -1));
-  const allUsage = a.callSites.length > 0 && a.callSites.every(s => s.callsSource === 'usage');
+  const allUsage = a.callSites.length > 0 && a.callSites.every(s => siteCostEvidence(s) === 'measured');
+  const anyDefault = a.callSites.some(s => s.callsSource === 'default');
 
   if (!a.callSites.length)
     return (
@@ -383,13 +425,10 @@ export function CostList() {
       <div className="metric" style={{ borderBottom: 0, paddingBottom: 4 }}>
         <span className="row">
           <span className="kicker">Per month</span>
-          {!allUsage && <Est />}
+          <EvidencePill e={allUsage ? 'measured' : 'estimated'} />
         </span>
         <b className="num">{fmt(total)}</b>
-        <span className="row wrap-ok small num" style={{ gap: 14 }}>
-          <span className="ok">{fmt(h.proven)} proven saving</span>
-          <span className="muted">{fmt(h.unvalidated)} not yet validated</span>
-        </span>
+        <SavingsLine h={h} fmt={fmt} />
       </div>
       <nav className="subnav" role="tablist" aria-label="Cost views">
         {(
@@ -420,6 +459,12 @@ export function CostList() {
                 <span className="item-title">{s.fn}</span>
                 <span className="num">{s.monthlyCostUsd == null ? <span className="dim">no price</span> : fmt(s.monthlyCostUsd)}</span>
               </span>
+              {s.monthlyCostUsd != null && (
+                <span className="row" style={{ gap: 6 }}>
+                  <EvidencePill e={siteCostEvidence(s)} />
+                  {priceUnverified(s) && <UnverifiedPrice />}
+                </span>
+              )}
               <span className="item-path">
                 {s.file} · {s.provider} {s.api} · {s.model}
               </span>
@@ -431,10 +476,7 @@ export function CostList() {
               <span className="item-meta num">
                 <QualityPill q={s.quality} />
                 {total > 0 && s.monthlyCostUsd != null && <span>{((s.monthlyCostUsd / total) * 100).toFixed(0)}% of spend</span>}
-                <span>
-                  {compact(s.callsPerMonth)} calls/mo{' '}
-                  {s.callsSource === 'default' ? '(default)' : s.callsSource === 'usage' ? '(usage)' : ''}
-                </span>
+                <span>{volumeBasisText(s.callsSource, s.callsPerMonth).replace(/^at /, '')}</span>
                 <span>
                   {compact(s.inputTokens)} in / {compact(s.outputTokens)} out
                 </span>
@@ -450,9 +492,13 @@ export function CostList() {
               )}
             </button>
           ))}
-          <p className="xs dim">
-            Volumes start at a default of 10,000 calls a month per call site. Open a call site to set its real volume, or import usage data.
-          </p>
+          {!sites.length && <Empty icon={<Coins aria-hidden />}>No call site matches &ldquo;{search}&rdquo;.</Empty>}
+          {anyDefault && (
+            <p className="xs dim">
+              Call sites marked &ldquo;assumed&rdquo; use a default monthly volume, not a measured one. Open a call site to set its real
+              volume, or import usage data.
+            </p>
+          )}
         </div>
       )}
 
@@ -527,13 +573,17 @@ export function CostList() {
       {view === 'recs' && (
         <div className="rows">
           <p className="small muted">
-            The headline counts only the best option per call site, so nothing is counted twice. Only Proven items count as saved.
+            The headline counts only the best option per call site, so nothing is counted twice. Only Validated items count as saved;
+            everything else is an estimate.
           </p>
+          {!a.recommendations.length && <Empty icon={<Sparkles aria-hidden />}>No recommendations for these call sites.</Empty>}
           {[...a.recommendations]
             .sort((x, y) => (y.saving ? mid(y.saving) : -1) - (x.saving ? mid(x.saving) : -1))
             .map(r => {
               const s = a.callSites.find(c => c.id === r.siteId);
               const v = a.validations.find(x => x.id === r.validationId);
+              const entry = h.validated.entries.find(e => e.recId === r.id && e.perCallSavingUsd != null) ?? null;
+              const m = recMoney(r, v, entry, s);
               return (
                 <button
                   key={r.id}
@@ -549,18 +599,11 @@ export function CostList() {
                     {s?.fn} · {r.kind.replace('-', ' ')}
                   </span>
                   <span className="item-meta num">
-                    {r.status === 'proven' && v ? (
-                      <span className="ok">{fmt(v.monthlySaving)} per month, verified</span>
-                    ) : r.status === 'atrisk' ? (
-                      <span className="bad">Not counted: quality dropped</span>
-                    ) : r.saving ? (
-                      <span>
-                        {fmt(r.saving.low)} to {fmt(r.saving.high)} per month, estimated
-                      </span>
-                    ) : (
-                      <span>No saving claimed</span>
-                    )}
+                    <span className={m.evidence === 'validated' ? 'ok' : m.evidence === 'failed' ? 'bad' : undefined}>
+                      {moneyText(m, fmt)}
+                    </span>
                     <span>{r.qualityRisk} risk to quality</span>
+                    {s && priceUnverified(s) && <UnverifiedPrice />}
                   </span>
                 </button>
               );
@@ -571,11 +614,16 @@ export function CostList() {
       {view === 'ledger' && (
         <>
           <p className="small muted" style={{ marginBottom: 12 }}>
-            Every saving here passed the quality gate. This total is what performance-based pricing would bill against.
+            Every saving here passed the quality gate. The per-call saving is measured by the replay; the monthly figure multiplies it by a
+            volume, and that volume is only as good as its source.
           </p>
           <div className="metric" style={{ borderBottom: 0 }}>
-            <span className="kicker">Verified per month</span>
-            <b className="num ok">{fmt(h.proven)}</b>
+            <span className="row">
+              <span className="kicker">Validated per month</span>
+              <EvidencePill e="validated" />
+            </span>
+            <b className="num ok">{fmt(h.validated.monthlyUsd)}</b>
+            <span className="small muted">{h.validated.label}</span>
           </div>
           <h3>Entries</h3>
           {a.ledger.length ? (
@@ -588,6 +636,12 @@ export function CostList() {
                   </span>
                   <span className="item-path">
                     {e.siteId} · {shortDate(e.createdAt)}
+                  </span>
+                  <span className="xs dim">
+                    {(() => {
+                      const v = h.validated.entries.find(x => x.siteId === e.siteId);
+                      return v ? volumeBasisText(v.volumeBasis, v.callsPerMonth) : volumeBasisText('unknown', null);
+                    })()}
                   </span>
                   <a
                     className="btn btn-ghost btn-xs"
@@ -619,8 +673,11 @@ export function CostList() {
       {view === 'usage' && <UsageImport />}
 
       <p className="xs dim" style={{ marginTop: 20 }}>
-        Prices are list prices as of {shortDate(a.pricingAsOf)}. Currency rate {ws.settings.fxRate} INR per USD as of{' '}
-        {shortDate(ws.settings.fxAsOf)}.
+        Prices are list prices recorded as of {shortDate(a.pricingAsOf)}
+        {a.callSites.some(priceUnverified) ? '; some were not confirmed against the provider’s pricing page' : ''}.
+        {ws.settings.currency === 'INR' && ws.settings.fxAsOf
+          ? ` Currency rate ${ws.settings.fxRate} INR per USD as of ${shortDate(ws.settings.fxAsOf)}.`
+          : ''}
       </p>
     </>
   );
