@@ -1,10 +1,12 @@
 'use client';
 import { CheckCircle2, XCircle } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { api, money, shortDate } from '../lib/client';
+import { useCallback, useEffect, useState } from 'react';
+import { money, shortDate } from '../lib/client';
+import { HttpError, request } from './net';
 import type { ValidationReport } from '../lib/types';
 import DockNav from './DockNav';
 import World from './World';
+import { validationOutcome } from './labels';
 import { CIChart } from './ui';
 
 interface Shared {
@@ -19,20 +21,37 @@ interface Shared {
 /** Public, shareable validation report. Shows the evidence, never source code. Amounts in USD. */
 export default function Report({ vid }: { vid: string }) {
   const [d, setD] = useState<Shared | null | false>(null);
-  useEffect(() => {
-    api<Shared>(`/reports/${vid}`)
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setErr(null);
+    setD(null);
+    request<Shared>(`/reports/${vid}`)
       .then(setD)
-      .catch(() => setD(false));
+      .catch(e => {
+        if (e instanceof HttpError && e.status === 404) setD(false);
+        else setErr((e as Error).message);
+      });
   }, [vid]);
+  useEffect(load, [load]);
   const fmt = (usd: number) => money(usd, { currency: 'USD', fxRate: 1 });
   const v = d ? d.report : null;
+  const outcome = v ? validationOutcome(v) : null;
 
   return (
     <>
       <World ghost="PROOF" />
       <DockNav />
       <main className="report above">
-        {d === null && <div className="skel" style={{ height: 240 }} />}
+        {err && (
+          <div className="empty" role="alert">
+            <h2>Could not load the report</h2>
+            <p>{err}</p>
+            <button className="btn btn-ghost btn-sm" onClick={load}>
+              Try again
+            </button>
+          </div>
+        )}
+        {d === null && !err && <div className="skel" style={{ height: 240 }} aria-label="Loading the report" />}
         {d === false && (
           <div className="empty">
             <h2>Report not found</h2>
@@ -48,16 +67,33 @@ export default function Report({ vid }: { vid: string }) {
                 {v.siteId}
               </p>
             </div>
-            <div className={`verdict ${v.passed ? 'pass' : 'fail'}`}>
-              {v.passed ? <CheckCircle2 size={26} className="ok" aria-hidden /> : <XCircle size={26} className="bad" aria-hidden />}
+            <div className={`verdict ${outcome === 'validated' ? 'pass' : 'fail'}`}>
+              {outcome === 'validated' ? (
+                <CheckCircle2 size={26} className="ok" aria-hidden />
+              ) : (
+                <XCircle size={26} className={outcome === 'failed' ? 'bad' : 'warn'} aria-hidden />
+              )}
               <div>
-                <h2>{v.passed ? 'Proven: quality held' : 'At risk: quality dropped'}</h2>
+                <h2>
+                  {outcome === 'validated'
+                    ? 'Validated: quality held'
+                    : outcome === 'inconclusive'
+                      ? 'Inconclusive: not enough evidence'
+                      : 'Failed: quality dropped'}
+                </h2>
                 <p className="prose" style={{ marginTop: 4, fontSize: '.98rem' }}>
-                  {v.passed ? (
+                  {outcome === 'validated' ? (
                     <>
-                      The lower end of the 95% interval ({v.ci[0].toFixed(1)}) is above the limit of −{v.delta} points. Verified saving:{' '}
-                      <b className="num">{fmt(v.monthlySaving)} per month</b>.
+                      The lower end of the 95% interval ({v.ci[0].toFixed(1)}) is above the limit of −{v.delta} points. Measured saving per
+                      call: <b className="num">{fmt(v.baseline.costPerCall - v.candidate.costPerCall)}</b>. Monthly figure:{' '}
+                      <b className="num">{fmt(v.monthlySaving)}</b>{' '}
+                      {d.callsPerMonth != null
+                        ? `at ${d.callsPerMonth.toLocaleString('en-US')} calls per month (volume basis not recorded in this report)`
+                        : 'at a monthly volume this report does not record'}
+                      .
                     </>
+                  ) : outcome === 'inconclusive' ? (
+                    <>The replay could not show that quality stays within −{v.delta} points. No saving is counted.</>
                   ) : (
                     <>
                       The lower end of the 95% interval ({v.ci[0].toFixed(1)}) is below the limit of −{v.delta} points. No saving is

@@ -2693,3 +2693,195 @@ html {
   border-color: var(--warn-line);
   background: var(--warn-bg);
 }
+
+/* ---------- Large-graph controls (additions; same glass language as .map-tools and .legend) ---------- */
+.graph-controls {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 3;
+  display: grid;
+  gap: 6px;
+  width: min(340px, 46%);
+  font-size: 0.8rem;
+  color: #e9ece3;
+}
+.graph-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(46, 49, 43, 0.85);
+}
+.graph-find:focus-within {
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.graph-find input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  color: #fff;
+  font: inherit;
+  padding: 4px 0;
+}
+.graph-find input::placeholder {
+  color: #b9bfad;
+}
+.graph-find input:focus {
+  outline: none;
+}
+.graph-icon-btn {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  border: 0;
+  background: none;
+  color: #e9ece3;
+}
+.graph-icon-btn:hover,
+.graph-icon-btn[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.12);
+}
+.graph-icon-btn:focus-visible,
+.graph-results li[aria-selected='true'] {
+  outline: 2px solid #eef1e7;
+  outline-offset: 1px;
+}
+.graph-results {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: var(--radius-m);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(46, 49, 43, 0.96);
+}
+.graph-results li {
+  display: grid;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+.graph-results li:hover,
+.graph-results li[aria-selected='true'] {
+  background: rgba(255, 255, 255, 0.1);
+}
+.graph-results .name {
+  color: #fff;
+}
+.graph-results .path {
+  font-family: var(--font-monospace);
+  font-size: 0.72rem;
+  color: #b9bfad;
+  overflow-wrap: anywhere;
+}
+.graph-results .none {
+  color: #b9bfad;
+  cursor: default;
+}
+.graph-filters {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(46, 49, 43, 0.94);
+}
+.graph-filters .kicker {
+  color: #b9bfad;
+}
+.graph-filters .toggle-chip {
+  color: #e9ece3;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.graph-filters .toggle-chip[aria-pressed='true'] {
+  color: #fff;
+  border-color: #eef1e7;
+  background: rgba(255, 255, 255, 0.12);
+}
+.graph-filters .dim,
+.map-banner .dim {
+  color: #b9bfad;
+}
+.map-banner {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--radius-s);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(46, 49, 43, 0.82);
+  color: #e9ece3;
+  line-height: 1.45;
+}
+.map-banner.warn-text {
+  border-color: rgba(235, 200, 119, 0.5);
+  color: #ebc877;
+}
+.map-banner .chip {
+  color: #e9ece3;
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.map-banner .btn-quiet {
+  color: #e9ece3;
+}
+.legend-line,
+.legend-dash,
+.legend-square {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 7px;
+}
+.legend-line,
+.legend-dash {
+  width: 16px;
+  height: 0;
+  border-top: 2px solid;
+}
+.legend-dash {
+  border-top-style: dashed;
+}
+.legend-square {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid;
+  border-radius: 3px;
+}
+.pill.inconclusive {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+.rail-filter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px;
+  padding: 2px 6px 6px;
+}
+.rail-filter .input,
+.rail-filter .select {
+  min-width: 0;
+  font-size: 0.78rem;
+}
+.list-search {
+  width: 100%;
+  margin: 6px 0;
+}
+.explain dt {
+  font-weight: 400;
+}
+@media (max-width: 700px) {
+  .graph-controls {
+    width: calc(100% - 28px);
+  }
+}
+/* keep the legend clear of the map controls on the left */
+.map:has(.graph-controls) .legend {
+  max-width: calc(54% - 42px);
+}

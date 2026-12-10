@@ -20,10 +20,11 @@ export const QUALITY_COLOR: Record<Quality, string> = {
   atrisk: '#F07F6E',
   inconclusive: '#EBC877',
 };
+// Wording follows lib/savings.ts: 'proven' in the data means validated by an experiment; never shown as "proven".
 export const QUALITY_LABEL: Record<Quality, string> = {
-  proven: 'Proven',
+  proven: 'Validated',
   testing: 'Testing',
-  unvalidated: 'Unvalidated',
-  atrisk: 'At risk',
+  unvalidated: 'Estimate only',
+  atrisk: 'Failed',
   inconclusive: 'Inconclusive',
 };

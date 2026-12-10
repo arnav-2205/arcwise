@@ -3,6 +3,7 @@
 // with small arrowheads, hover fades everything but the neighbourhood. The simulation settles and stops.
 import { useEffect, useRef } from 'react';
 import type { GEdge, GLayer, GNode } from './graphTypes';
+import { CYCLE_COLOR, MAP_BG } from './graph/colors';
 
 interface Props {
   nodes: GNode[];
@@ -19,7 +20,16 @@ interface Props {
 }
 
 // Sylva moss field: pale nodes and white labels on moss charcoal
-const C = { bg: '#363931', link: '#555A4D', linkHi: '#B9BFAD', label: '#E9ECE3', labelFaint: '#6E7366', ring: '#EEF1E7', arc: '#F2A196' };
+const C = {
+  bg: MAP_BG,
+  cycle: CYCLE_COLOR,
+  link: '#555A4D',
+  linkHi: '#B9BFAD',
+  label: '#E9ECE3',
+  labelFaint: '#6E7366',
+  ring: '#EEF1E7',
+  arc: '#F2A196',
+};
 const hash = (s: string) => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
@@ -42,9 +52,10 @@ export default function Graph2D(p: Props) {
     const { nodes, edges } = st.current.props;
     const idx = new Map(nodes.map((n, i) => [n.id, i]));
     const N = nodes.length;
+    // [from, to, dashed (heuristic/unresolved), in a cycle, weight]
     const links = edges
-      .map(e => [idx.get(e.from), idx.get(e.to)] as const)
-      .filter((l): l is readonly [number, number] => l[0] != null && l[1] != null && l[0] !== l[1]);
+      .map(e => [idx.get(e.from), idx.get(e.to), !!e.certainty && e.certainty !== 'resolved', !!e.cycle, e.weight ?? 1] as const)
+      .filter((l): l is readonly [number, number, boolean, boolean, number] => l[0] != null && l[1] != null && l[0] !== l[1]);
     const deg = new Array(N).fill(0);
     for (const [a, b] of links) {
       deg[a]++;
@@ -67,7 +78,10 @@ export default function Graph2D(p: Props) {
       x[i] = Math.cos(a) * r;
       y[i] = Math.sin(a) * r;
     });
-    const radius = (i: number) => 3.5 + Math.min(6.5, Math.sqrt(deg[i]) * 1.6);
+    const isCluster = nodes.map(n => n.kind === 'cluster');
+    const radius = (i: number) =>
+      isCluster[i] ? 6 + Math.min(10, Math.sqrt(nodes[i].count ?? 1) * 1.1) : 3.5 + Math.min(6.5, Math.sqrt(deg[i]) * 1.6);
+    const labelOf = (i: number) => (isCluster[i] ? `${nodes[i].label} · ${nodes[i].count ?? ''}` : nodes[i].label);
     // the few best-connected files keep a label at overview zoom
     const hubs = new Set(
       [...deg.keys()]
@@ -75,6 +89,8 @@ export default function Graph2D(p: Props) {
         .slice(0, Math.min(6, Math.ceil(N / 8)))
         .filter(i => deg[i] > 1),
     );
+    // folders are the way into a clustered map, so they always keep a label
+    isCluster.forEach((c, i) => c && hubs.add(i));
 
     let alpha = 1;
     const cam = { x: 0, y: 0, k: 1, tx: 0, ty: 0, tk: 1 };
@@ -183,12 +199,13 @@ export default function Graph2D(p: Props) {
       ctx.fillRect(0, 0, w, h);
       ctx.setTransform(dpr * cam.k, 0, 0, dpr * cam.k, dpr * (w / 2 - cam.x * cam.k), dpr * (h / 2 - cam.y * cam.k));
       // links
-      ctx.lineWidth = 1 / cam.k;
-      for (const [a, b] of links) {
+      for (const [a, b, dashed, cyc, wt] of links) {
         const on = active(a) && active(b);
         const strong = on && (focusSet || hl);
-        ctx.strokeStyle = strong ? C.linkHi : C.link;
+        ctx.strokeStyle = cyc ? C.cycle : strong ? C.linkHi : C.link;
         ctx.globalAlpha = on ? 1 : 0.25;
+        ctx.lineWidth = (cyc ? 1.6 : 1 + Math.min(2, Math.log2(wt) * 0.4)) / cam.k;
+        ctx.setLineDash(dashed ? [5 / cam.k, 4 / cam.k] : []);
         const dx = x[b] - x[a],
           dy = y[b] - y[a],
           d = Math.hypot(dx, dy) || 1,
@@ -199,6 +216,7 @@ export default function Graph2D(p: Props) {
         ctx.moveTo(x[a], y[a]);
         ctx.lineTo(ex, ey);
         ctx.stroke();
+        ctx.setLineDash([]);
         if (cam.k > 0.45) {
           // small arrowhead
           const s = 5 / Math.max(cam.k, 0.8),
@@ -235,8 +253,19 @@ export default function Graph2D(p: Props) {
         ctx.globalAlpha = on ? 1 : 0.22;
         ctx.fillStyle = v.color;
         ctx.beginPath();
-        ctx.arc(x[i], y[i], r, 0, Math.PI * 2);
+        if (isCluster[i]) {
+          // a folder of files: rounded square, so it reads differently from a single file
+          const s = r * 0.9;
+          ctx.roundRect(x[i] - s, y[i] - s, s * 2, s * 2, s * 0.35);
+        } else ctx.arc(x[i], y[i], r, 0, Math.PI * 2);
         ctx.fill();
+        if (v.cycle && on && !v.ring) {
+          ctx.strokeStyle = C.cycle;
+          ctx.lineWidth = 1.6 / cam.k;
+          ctx.beginPath();
+          ctx.arc(x[i], y[i], r + 2.5 / cam.k + 1, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         if (v.ring && on) {
           ctx.strokeStyle = v.ring;
           ctx.lineWidth = 2 / cam.k;
@@ -264,7 +293,8 @@ export default function Graph2D(p: Props) {
         // Like Obsidian: labels appear as you zoom in; at overview only hubs and the focused neighbourhood
         const show = cam.k > 1.35 || (focusSet ? focusSet.has(i) : hl ? hl.has(nodes[i].id) : hubs.has(i));
         if (!show) continue;
-        const tw = ctx.measureText(nodes[i].label).width,
+        const text = labelOf(i);
+        const tw = ctx.measureText(text).width,
           lx = x[i] - tw / 2,
           ly = y[i] + radius(i) + 4 / cam.k,
           lh = fs * 1.2;
@@ -272,7 +302,7 @@ export default function Graph2D(p: Props) {
         placed.push([lx, ly, lx + tw, ly + lh]);
         ctx.globalAlpha = on ? 1 : 0.2;
         ctx.fillStyle = on ? C.label : C.labelFaint;
-        ctx.fillText(nodes[i].label, x[i], y[i] + radius(i) + 4 / cam.k);
+        ctx.fillText(text, x[i], y[i] + radius(i) + 4 / cam.k);
       }
       ctx.globalAlpha = 1;
     };
@@ -284,9 +314,11 @@ export default function Graph2D(p: Props) {
         fit();
         fitted = true;
       }
-      cam.k += (cam.tk - cam.k) * 0.18;
-      cam.x += (cam.tx - cam.x) * 0.18;
-      cam.y += (cam.ty - cam.y) * 0.18;
+      // reduced motion: jump to the target instead of easing the camera
+      const ease = reduced ? 1 : 0.18;
+      cam.k += (cam.tk - cam.k) * ease;
+      cam.x += (cam.tx - cam.x) * ease;
+      cam.y += (cam.ty - cam.y) * ease;
       draw();
       const settling = alpha > 0.004 || Math.abs(cam.tk - cam.k) > 1e-3 || Math.abs(cam.tx - cam.x) > 0.1 || Math.abs(cam.ty - cam.y) > 0.1;
       if (settling) raf = requestAnimationFrame(loop);

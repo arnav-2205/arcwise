@@ -4,7 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: { default: 'Arcwise', template: '%s · Arcwise' },
   description:
-    'Arcwise maps a GitHub repository: how it works, where it might break, and what its AI calls cost, with savings proven by a quality gate.',
+    'Arcwise maps a GitHub repository: how it works, where it might break, and what its AI calls cost, with savings counted only after a quality gate validates them.',
 };
 export const viewport: Viewport = {
   themeColor: [
