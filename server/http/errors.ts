@@ -5,7 +5,7 @@
  *   { "error": { "code": "VALIDATION_FAILED", "message": "...", "requestId": "...", "details": [...] } }
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { ZodError } from 'zod';
+import { ZodError, type ZodIssue } from 'zod';
 import type { Logger } from 'pino';
 import { DbError } from '../db/errors';
 
@@ -71,6 +71,14 @@ export function notFoundHandler(): RequestHandler {
   return (req, _res, next) => next(new AppError('NOT_FOUND', `No route for ${req.method} ${req.path}.`));
 }
 
+/** Zod copies the received value into enum and literal messages; a secret typed into such a field must not come back in the body. */
+function issueMessage(i: ZodIssue): string {
+  if (i.code === 'invalid_enum_value') return `Must be one of: ${i.options.map(String).join(', ')}.`;
+  if (i.code === 'invalid_literal') return `Must be ${JSON.stringify(i.expected)}.`;
+  if (i.code === 'invalid_union_discriminator') return `Must be one of: ${i.options.map(String).join(', ')}.`;
+  return i.message;
+}
+
 export function errorHandler(log: Logger) {
   return (err: unknown, req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
@@ -79,7 +87,7 @@ export function errorHandler(log: Logger) {
     else if (err instanceof ZodError)
       appErr = badRequest(
         'The request is not valid.',
-        err.issues.map(i => ({ path: i.path.join('.'), message: i.message })),
+        err.issues.map(i => ({ path: i.path.join('.'), message: issueMessage(i) })),
       );
     else if (err instanceof DbError && err.code === 'INVALID_CURSOR')
       appErr = badRequest('The pagination cursor is not valid. Start again from the first page.');

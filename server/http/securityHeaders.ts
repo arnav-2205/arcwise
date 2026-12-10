@@ -39,7 +39,11 @@ export function securityHeaders(env: HeaderEnv): RequestHandler {
   const router = Router();
   router.use(
     helmet({
-      contentSecurityPolicy: { useDefaults: false, directives: { ...CSP_DIRECTIVES } },
+      contentSecurityPolicy: {
+        useDefaults: false,
+        // The Next.js development runtime needs eval for hot reload; production never gets it.
+        directives: { ...CSP_DIRECTIVES, ...(env.isProd ? {} : { scriptSrc: [...(CSP_DIRECTIVES.scriptSrc ?? []), "'unsafe-eval'"] }) },
+      },
       strictTransportSecurity: env.isProd ? { maxAge: 15_552_000, includeSubDomains: true } : false,
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       crossOriginOpenerPolicy: { policy: 'same-origin' },

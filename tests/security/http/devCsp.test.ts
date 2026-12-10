@@ -25,7 +25,7 @@ describe('CSP script-src per environment', () => {
     expect(await cspOf(true)).not.toMatch(/'unsafe-eval'/);
   });
 
-  it.fails('BUG: development allows what the Next.js dev runtime needs (eval), so `npm run dev` hydrates', async () => {
+  it('BUG: development allows what the Next.js dev runtime needs (eval), so `npm run dev` hydrates', async () => {
     const scriptSrc = /script-src ([^;]*)/.exec(await cspOf(false))?.[1] ?? '';
     expect(scriptSrc).toContain("'unsafe-eval'");
   });

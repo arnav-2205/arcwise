@@ -110,3 +110,51 @@ Verified by running it (earlier sessions plus today's baseline): sign-up/login/d
 | OSV live query | Fixtures have no lockfiles | Unit-tested with a fake `fetch`; **live path unexercised** |
 
 This document is updated as findings are fixed. See `docs/IMPLEMENTATION_PROGRESS.md`.
+
+## Resolution status (2026-12-10)
+
+Written after the upgrade, from the code and test runs on the merged branch. "Fixed" means the code change exists and a test exercises it.
+Nothing here was verified against Neon, a live Redis, a real model provider or GitHub Actions; those are called out as PENDING.
+
+| ID | Status | What changed / what remains |
+| --- | --- | --- |
+| C-1 | **Fixed** | Non-inferiority gate (`server/engine/gate`): n=50 with perfect agreement is `inconclusive` (minimum 183 for a 2-point margin); only `validated` is shown as proven. Tests: `tests/evaluation`, integration test with 100 perfect agreements. |
+| C-2 | **Mitigated** | Saving is measured per call and multiplied by an assumed volume; the volume and its source are stored and shown, and the UI never calls an assumed-volume figure verified. The volume is still an assumption unless the user imports usage. |
+| C-3 | **Partly fixed** | Zod-validated registry; 30 of 40 entries were read from provider pages on 2026-12-09, 10 remain `unverified` and are flagged (`npm run pricing:check` exits 1 until they are checked). Unknown models have no price. The last 15k characters of the Google pricing page were not read. |
+| C-4 | **Fixed** | Temperature pinned to 0 and recorded; repeats and provider errors recorded. Not run against a real provider. |
+| C-5 | **Mitigated** | Unlabelled classification is reported as "agreement with the baseline", never accuracy. |
+| C-6 | **Fixed** | Review and explanation failures become warnings (`reviewFiles`, pipeline missing-explanation warning); tests with fake models. |
+| C-7 | **Partly fixed** | A failed stage adds a warning and the UI shows a "steps failed, results incomplete" strip, but the analysis status is still `done`. |
+| C-8 | **Partly fixed** | Review, explain, optimiser and evaluation paths now run in tests with fake models. None has ever run against a live provider. |
+| C-9 | **Fixed** | Homepage copy now says "quality-gated" / "Validated, not promised". "Line-exact" stays: findings are verified against the cited lines. The decorative demo graph was deleted. |
+| S-1 | **Fixed in code** | `resolveInside` and `lstat`-only walk. The symlink test is skipped on this Windows host (EPERM); it must pass on Linux CI, which has not run. Exploit not demonstrated here. |
+| S-2 | **Fixed** | Supervised clone kills at the size, file-count or time limit. Tested with local repos and a fake git; not against github.com. |
+| S-3 | **Fixed** | `TRUST_PROXY` is configurable (default 0). |
+| S-4 | **Fixed** | Server-side sessions, hashed tokens, revocation on logout. |
+| S-5 | **Fixed** | Same-origin check on every state-changing route including `/auth`. |
+| S-6 | **Fixed** | Redaction before persistence and before any model call; raw arguments are not stored. Property-tested over 14 secret formats. |
+| S-7 | **Fixed** | helmet CSP, HSTS (production), frame-ancestors, Permissions-Policy. `'unsafe-inline'` remains for scripts (documented); dev allows eval, production never does. |
+| S-8 | **Fixed** | Unexpected errors are a generic 500 with a request id; validation errors no longer echo enum values. |
+| S-9 | **Fixed** | zod validation on every route. Two routes still hold local copies of a few request schemas (a test guards against drift). |
+| S-10 | **Fixed (per process)** | Bounded, expiring limiter state. The login throttle, the expensive-action limiter and the stream cap are per process even with Redis. |
+| S-11 | **Fixed** | scrypt N=2^15 with stored parameters; rehash on login. |
+| S-12 | **Fixed** | Branch names validated like git ref names; leading `-` rejected. |
+| S-13 | **Fixed** | No source is sent to a model unless a server key exists and the analysis was created with explicit consent. |
+| R-1 | **Fixed locally** | Durable job state in the database; BullMQ queue implemented with retries, backoff, cancel, timeout and dead letters. In-memory queue exercised; **BullMQ never run against a live Redis**. |
+| R-2 | **Fixed locally** | Progress bus (in-process or Redis pub/sub) and SSE with snapshot first. Redis path unverified. |
+| R-3 | **Fixed locally** | PostgreSQL schema via Drizzle (19 tables). Verified on PGlite; **not applied to Neon**. |
+| R-4 | **Fixed** | Transactions and conditional updates; 20-way claim race passes on PGlite (single connection, so not proof of row locking). |
+| R-5 | **Fixed** | Database errors propagate; failed saves fail the job. |
+| R-6 | **Partly fixed** | Keyset pagination on lists, files and edges. `GET /api/analyses/:id` still builds the full document per request: 1.06 s p50 at 2,987 files and 1.54 s at 6,701 (measured). |
+| R-7 | **Fixed** | Service layer under `server/services`. |
+| R-8 | **Fixed in code** | Client-side clustering and server `buildGraphView`. Clustering and cycle drawing verified in unit tests only, not on screen with thousands of nodes. |
+| R-9 | **Open (documented)** | The server still runs TypeScript through `tsx` at runtime. |
+| P-1 | **Fixed** | TypeScript compiler API and tree-sitter (Python), heuristic fallback marked. |
+| P-2 | **Fixed** | tsconfig/jsconfig `paths`, workspaces, extension probing; resolved, heuristic and unresolved are distinguished. Package `imports` (`#alias`) and `references` not interpreted. |
+| P-3 | **Fixed** | Iterative Tarjan; planted cycles found on four benchmark seeds. |
+| P-4 | **Fixed for TS/JS** | AST-based detection with provider evidence. Python is still regex. Aliased clients and the OpenAI Assistants API are not detected. |
+| H-1 | **Fixed** | ESLint and Prettier configured and enforced in CI. |
+| H-2 | **Fixed** | Dead 3D component and dependencies removed. |
+| H-3 | **Fixed** | `HeroGraph.tsx` and `ThemeSwitch.tsx` deleted. |
+| H-4 | **Open** | Vendored reference files under `src/shaders` remain, excluded from the build. |
+| H-5 | **Out of scope** | Docker files left untouched by instruction. |

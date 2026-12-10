@@ -116,7 +116,14 @@ export type EvaluationStartInput = z.infer<typeof EvaluationStartBody>;
 export const ListAnalysesPageQuery = ListAnalysesQuery.extend({
   limit: z.coerce.number().int().min(1).max(100).optional().describe('Page size. Default 100 on /api, 25 on /api/v1.'),
 });
-export const SourceQuery = z.object({ path: z.string().min(1).max(1000).describe('Repository-relative file path.') });
+export const SourceQuery = z.object({
+  path: z
+    .string()
+    .min(1)
+    .max(1000)
+    .refine(p => ![...p].some(c => c.charCodeAt(0) < 32), { message: 'The path contains control characters.' })
+    .describe('Repository-relative file path.'),
+});
 export const FindingParams = z.object({ id: z.string().uuid(), fid: z.string().min(1).max(200).describe('Finding fingerprint.') });
 export const RecommendationParams = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
 export const ReportParams = z.object({ vid: z.string().max(64).describe('Validation report (experiment) id.') });

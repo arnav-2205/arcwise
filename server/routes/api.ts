@@ -26,6 +26,7 @@ import {
   OptimiseBody,
   SettingsBody,
   UsageImportBody,
+  SourceQuery,
 } from '../api/schemas';
 import { requireUser } from '../authn';
 import type { UserRecord } from '../contracts/auth';
@@ -45,7 +46,6 @@ import { listUserRepos } from '../services/github';
 import { legacyStatus, qualityFromDb, toSummary } from '../services/legacyMap';
 
 const ListQuery = ListAnalysesQuery.extend({ limit: z.coerce.number().int().min(1).max(100).optional() });
-const SourceQuery = z.object({ path: z.string().min(1).max(1000) });
 const FindingParams = z.object({ id: z.string().uuid(), fid: z.string().min(1).max(200) });
 const RecParams = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
 const VolumeBody = CallSiteVolumeBody.extend({ siteId: z.string().min(1).max(400) });

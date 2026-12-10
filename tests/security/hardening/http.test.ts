@@ -38,7 +38,7 @@ describe('securityHeaders', () => {
   }
 
   it('sends the specified CSP, and it parses into the expected directives', async () => {
-    const res = await request(app(false)).get('/');
+    const res = await request(app(true)).get('/');
     const csp = parseCsp(res.headers['content-security-policy']);
     expect(csp.get('default-src')).toEqual(["'self'"]);
     expect(csp.get('script-src')).toEqual(["'self'", "'unsafe-inline'"]);
@@ -53,6 +53,14 @@ describe('securityHeaders', () => {
     expect(csp.get('form-action')).toEqual(["'self'"]);
     expect(csp.has('upgrade-insecure-requests')).toBe(false); // would break plain-http development
     expect(csp.size).toBe(Object.keys(CSP_DIRECTIVES).length);
+  });
+
+  it('development differs from production only by allowing eval in script-src (Next.js dev runtime)', async () => {
+    const dev = parseCsp((await request(app(false)).get('/')).headers['content-security-policy']);
+    const prod = parseCsp((await request(app(true)).get('/')).headers['content-security-policy']);
+    expect(dev.get('script-src')).toEqual([...(prod.get('script-src') ?? []), "'unsafe-eval'"]);
+    for (const [k, v] of prod) if (k !== 'script-src') expect(dev.get(k)).toEqual(v);
+    expect(dev.size).toBe(prod.size);
   });
 
   it('never allows wildcards or remote scripts', async () => {

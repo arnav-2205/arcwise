@@ -10,17 +10,17 @@ Branch: `upgrade/engineering-v2` (local; nothing pushed).
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Audit and baseline | **Complete** (see `ENGINEERING_AUDIT.md`) |
-| 2 | Security fixes | In progress |
-| 3 | PostgreSQL (Neon) and persistence | In progress |
-| 4 | Background workers (Redis + BullMQ) | In progress |
-| 5 | Source analysis (AST) | In progress |
-| 6 | Security rules, LLM cost, optimisation | In progress |
-| 7 | Statistical evaluation | In progress |
-| 8 | API, frontend, observability | Not started |
-| 9 | Tests and benchmarks | Not started |
-| 10 | CI/CD and deployment preparation (no Docker) | Not started |
-| 11 | Documentation | Not started |
-| 12 | Final verification | Not started |
+| 2 | Security fixes | **Complete locally**: S-1 to S-12 implemented and tested. Symlink exploit regression tests are skipped on this Windows host and must pass on Linux CI (not yet run) |
+| 3 | PostgreSQL (Neon) and persistence | **Implemented and verified on PGlite.** Schema validated, migration generated, migration applied on PGlite in tests. **Applied to Neon: NOT DONE. Live Neon integration tests: NOT DONE** (no connection string) |
+| 4 | Background workers (Redis + BullMQ) | **Implemented and verified with the in-memory queue.** BullMQ contract tests (7) exist but are SKIPPED without a Redis. **Live BullMQ run: NOT DONE** |
+| 5 | Source analysis (AST) | **Complete locally** (TS/JS via the compiler API, Python via tree-sitter, resolver, cycles, graph view) |
+| 6 | Security rules, LLM cost, optimisation | **Complete locally.** 10 of 40 prices unverified; no precision/recall measured for rules (see `CASE_STUDIES.md` for observed false positives) |
+| 7 | Statistical evaluation | **Complete locally** (no live provider or judge calls made) |
+| 8 | API, frontend, observability | **Complete locally** (OpenAPI/Swagger, UI upgrades, health/ready/metrics). Cluster/cycle drawing seen in unit tests only, not on screen |
+| 9 | Tests and benchmarks | **Complete locally** (see Final verification) |
+| 10 | CI/CD and deployment preparation (no Docker) | **Workflow written and parses; NEVER RUN on GitHub** |
+| 11 | Documentation | **Complete** (claims cross-checked against the repo; Mermaid not rendered) |
+| 12 | Final verification | See the Final verification section below |
 
 ## Phase 1: Audit and baseline (complete)
 
@@ -110,3 +110,43 @@ Still PENDING / not verified: production-shaped mode (Neon + Redis/BullMQ, worke
 graceful-shutdown logging on Windows `tsx watch`. Known limitations: quality-gate experiments run as a background task in the web process (not on the
 durable queue); GitHub OAuth tokens are held in memory only; the pipeline parses each repository twice; the legacy SSE stream ends at completion and the
 UI reconnects about every 5 s. Details: `docs/agent-notes/A-INT-integration.md`.
+
+## Final verification (2026-12-10, merged branch `upgrade/engineering-v2`, Windows 11, Node 22.18)
+
+Commands were run on the merged tree by the lead; numbers are copied from their output.
+
+| Command | Result |
+| --- | --- |
+| `npx vitest run` | 60 files, **1,263 passed, 9 skipped, 0 failed** (7 skipped need a live Redis, 2 need Linux symlinks) |
+| `npx vitest run --coverage` (run before the last 5 tests were added) | 59 files, 1,258 passed, 9 skipped. Lines **92.38%** (15,897/17,208), branches **84.96%** (6,015/7,079), functions **92.76%** (885/954), over `server/**` and `lib/**`. Per-directory table: `docs/agent-notes/A8-qa.md` |
+| `npx tsc --noEmit` | clean |
+| `npx eslint .` | clean |
+| `npx prettier --check .` | clean |
+| `npm run build` (Next production build) | succeeds (run after the frontend merge) |
+| `npm run test:e2e` (Playwright, production build, real server) | 6 passed in 1.2 min |
+| Real server in embedded mode driven with curl | see "Integration" above |
+| `.github/workflows/ci.yml` | parses as YAML; **never run on GitHub** |
+
+Benchmarks: `docs/BENCHMARKS.md` (analysis engine at three sizes, end-to-end on express, fastapi, django and angular, API latency). Case studies on
+five public AI repositories: `docs/CASE_STUDIES.md`, all figures labelled estimated.
+
+### Known limitations that remain
+
+- `GET /api/analyses/:id` rebuilds the whole document per request (over 1 s from about 3,000 files).
+- Quality-gate experiments run as a background task in the web process, not on the durable queue.
+- GitHub OAuth tokens are held in memory only (sign-in works; token is not persisted).
+- The legacy API reports cancelled analyses as failed with a "cancelled" message.
+- Rules have no measured precision or recall; the case studies list false positives and misses seen by reading the code.
+- Python call-site detection is regex-based; the OpenAI Assistants API is not detected.
+- Two routes keep local copies of a few request schemas.
+- Default currency setting is INR at a dated 83.5 rate (user-editable).
+
+### PENDING (needs something this environment does not have)
+
+- Migrations applied to Neon and live Neon integration tests (no connection string; none was created).
+- BullMQ and the separate worker process against a real Redis; the 7 contract tests are skipped without `TEST_REDIS_URL`.
+- Any call to a real model provider (summaries, AI review, optimiser, replays, judge).
+- GitHub OAuth, cloning from github.com inside the pipeline, the OSV live path.
+- The symlink exploit regression test on Linux, and the CI workflow on GitHub.
+- 10 prices still `unverified`.
+- Rendering of the Mermaid diagrams, Swagger UI under the CSP, graph clustering and cycle drawing on screen with thousands of nodes.

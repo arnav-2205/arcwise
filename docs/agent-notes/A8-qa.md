@@ -69,7 +69,14 @@ Not in scope of this number: `components/**`, `app/**` (frontend; partly covered
 e2e, which v8 coverage does not measure). Lowest areas worth tests next: `server/services` branches (65%), `server/routes` (78%),
 `server/engine/risk` (75%, OSV paths), `lib` (53%).
 
-## 4. Bugs found (reproductions in place, nothing under `server/` or `components/` edited)
+## 4. Bugs found (reproductions in place, nothing under `server/` or `components/` edited by this agent)
+
+**Resolution by the lead (2026-12-10):** bugs 1, 2 and 3 are FIXED and their `it.fails` reproductions are now ordinary passing tests:
+(1) `server/http/securityHeaders.ts` adds `'unsafe-eval'` to script-src only when not in production (a test pins that dev differs
+from production by exactly that and nothing else); (2) `SourceQuery` in `server/api/schemas.ts` rejects control characters, and
+`server/routes/api.ts` now uses that shared schema instead of a local copy; (3) `server/http/errors.ts` rewrites enum, literal and
+discriminator messages so the submitted value is never echoed. Bugs 4, 5 and 6 are NOT fixed (known limitations, listed in
+`docs/IMPLEMENTATION_PROGRESS.md`). The text below is the agent's original report.
 
 1. **`npm run dev` UI never hydrates (High for developers).** The development CSP (`server/http/securityHeaders.ts`) has no
    `'unsafe-eval'`; the Next.js dev runtime evaluates strings, so the browser throws "Evaluating a string as JavaScript violates the

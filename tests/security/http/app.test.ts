@@ -111,7 +111,7 @@ describe('/api/analyses/:id/source path handling', () => {
 
   // BUG (reported in docs/agent-notes/A8-qa.md): Postgres rejects the NUL byte in the query parameter and the route
   // answers 500 INTERNAL (logged as a server error) instead of a 4xx. Flip to `it` once SourceQuery rejects \u0000.
-  it.fails('BUG: a NUL byte in the path is a client error (4xx), not a 500', async () => {
+  it('BUG: a NUL byte in the path is a client error (4xx), not a 500', async () => {
     const res = await alice.get(`/api/analyses/${doneId}/source`).query({ path: 'package.json\u0000.ts' });
     expect(res.status).toBeLessThan(500);
   });
@@ -290,7 +290,7 @@ describe('secrets are never echoed in error bodies', () => {
   // ("Invalid enum value. Expected 'INR' | 'USD', received '<value>'"), so whatever the client typed into an enum field
   // is reflected back verbatim. Impact is low (the requester sees their own input) but it breaks the rule that error
   // bodies never carry secrets, and the same text would reach any log that records error details.
-  it.fails('BUG: an enum validation error does not reflect the submitted value', async () => {
+  it('BUG: an enum validation error does not reflect the submitted value', async () => {
     const r = await alice.put('/api/settings').set(SAME).send({ currency: SECRET_AWS });
     expect(r.status).toBe(400);
     expect(JSON.stringify(r.body)).not.toContain(SECRET_AWS);
