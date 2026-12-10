@@ -5,7 +5,16 @@ import { api, compact } from '../../lib/client';
 import type { Analysis, FeedbackStatus, Finding, GraphNode } from '../../lib/types';
 import { layerOf, SEV_RANK } from '../theme';
 import { cweUrl, KIND_LABEL } from '../findings';
-import { ASSUMPTION_BASIS, experimentsOf, moneyText, priceUnverified, recMoney, siteCostEvidence, validationOutcome, volumeBasisText } from '../labels';
+import {
+  ASSUMPTION_BASIS,
+  experimentsOf,
+  moneyText,
+  priceUnverified,
+  recMoney,
+  siteCostEvidence,
+  validationOutcome,
+  volumeBasisText,
+} from '../labels';
 import { headlineSavings } from '../../lib/savings';
 import { CIChart, CodeBlock, DiffBlock, Est, EvidencePill, QualityPill, SevPill, UnverifiedPrice } from '../ui';
 import { useWS } from './context';
@@ -578,8 +587,9 @@ function RecDetail({ id }: { id: string }) {
   const v = a.validations.find(x => x.id === r.validationId);
   const running = replay?.recId === r.id ? replay : null;
   const entry =
-    headlineSavings(a.recommendations, a.ledger, experimentsOf(a)).validated.entries.find(e => e.recId === r.id && e.perCallSavingUsd != null) ??
-    null;
+    headlineSavings(a.recommendations, a.ledger, experimentsOf(a)).validated.entries.find(
+      e => e.recId === r.id && e.perCallSavingUsd != null,
+    ) ?? null;
   const m = recMoney(r, v, entry, s);
   const ex = r.explanation;
   const outcome = v ? validationOutcome(v) : null;

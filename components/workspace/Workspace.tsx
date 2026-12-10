@@ -304,7 +304,16 @@ export default function Workspace({ id }: { id: string }) {
     return { g, arcs };
   }, [a, tab]);
 
-  const cycleInfo = useMemo(() => (a?.graph ? findCycles(a.graph.nodes.map(n => n.id), a.graph.edges) : null), [a?.graph]);
+  const cycleInfo = useMemo(
+    () =>
+      a?.graph
+        ? findCycles(
+            a.graph.nodes.map(n => n.id),
+            a.graph.edges,
+          )
+        : null,
+    [a?.graph],
+  );
   // What the map draws: filtered, clustered above 300 files, edges folded and marked (cycles, uncertain).
   const map = useMemo(() => {
     if (!a?.graph || !view || !cycleInfo) return null;
@@ -452,7 +461,9 @@ export default function Workspace({ id }: { id: string }) {
                       <li key={s.key} className={`stage ${s.status}`}>
                         <span className="stage-icon">{s.status === 'done' && <Check size={10} strokeWidth={3} />}</span>
                         <span>{s.label}</span>
-                        <span className="count">{s.status === 'failed' ? 'failed' : s.status === 'done' ? (s.count ?? 'done') : s.status}</span>
+                        <span className="count">
+                          {s.status === 'failed' ? 'failed' : s.status === 'done' ? (s.count ?? 'done') : s.status}
+                        </span>
                       </li>
                     ))}
                   </ul>

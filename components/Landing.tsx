@@ -24,7 +24,7 @@ const ANSWERS: [string, string, string, string?][] = [
   ],
   [
     'Quality gate',
-    'Proven, not promised.',
+    'Validated, not promised.',
     'A saving counts only after both versions run on the same inputs and quality holds inside your limit.',
     'gate',
   ],
@@ -59,7 +59,7 @@ export default function Landing() {
               </div>
               <div>
                 <dt>AI savings</dt>
-                <dd>proven</dd>
+                <dd>quality-gated</dd>
               </div>
               <div>
                 <dt>Your code</dt>
