@@ -91,3 +91,22 @@ foundation commit on `upgrade/engineering-v2`, so the agents initially could not
 briefs referenced. Detected by listing the worktrees (`git worktree list`) right after launch; each agent was told to
 `git merge upgrade/engineering-v2` and re-check anything built from assumptions. Any agent that reports building against missing
 contracts will have its work re-verified during integration.
+
+## Integration (merged 2026-12-10, verified by the lead)
+
+The running app is now wired onto the new modules: embedded mode (no env) uses PGlite + the in-process queue in one process; production mode uses
+`DATABASE_URL` + `REDIS_URL` with separate web and worker processes. Legacy `server/store.ts`, `jobs.ts`, `auth.ts` and `routes.ts` are deleted.
+
+Verified by the lead after merging (own commands, not the agent's report):
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | clean (the 2 known auth errors are gone) |
+| `npx eslint .` / `npx prettier --check .` | clean |
+| `npx vitest run` | 53 files, 1,171 passed, 9 skipped, 0 failed (23 are new end-to-end API tests in `tests/integration`) |
+| Real server, embedded mode, driven with curl | `/health` ok; `/ready` database ok, redis "not-configured"; signup works; unauthenticated `/api/analyses` 401; cross-site POST 403 with the standard error body; helpdesk fixture analysis completed (19 files, 18 modules, 25 links, 15 findings, 6 call sites, 11 recommendations, all recommendations `unvalidated`); a second user got 404 for the first user's analysis; `/metrics` served |
+
+Still PENDING / not verified: production-shaped mode (Neon + Redis/BullMQ, worker process), live LLM calls, GitHub OAuth, real github.com clone,
+graceful-shutdown logging on Windows `tsx watch`. Known limitations: quality-gate experiments run as a background task in the web process (not on the
+durable queue); GitHub OAuth tokens are held in memory only; the pipeline parses each repository twice; the legacy SSE stream ends at completion and the
+UI reconnects about every 5 s. Details: `docs/agent-notes/A-INT-integration.md`.
