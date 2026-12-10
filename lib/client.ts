@@ -9,8 +9,16 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
     body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(errorMessage(data) ?? `Request failed (${res.status})`);
   return data as T;
+}
+
+/** The server's error body is { error: { code, message, requestId } }; older servers sent { error: string }. */
+export function errorMessage(data: unknown): string | null {
+  const e = (data as { error?: unknown } | null)?.error;
+  if (typeof e === 'string') return e;
+  const m = (e as { message?: unknown } | null | undefined)?.message;
+  return typeof m === 'string' ? m : null;
 }
 
 export interface AppConfig {

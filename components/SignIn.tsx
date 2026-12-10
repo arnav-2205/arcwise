@@ -1,7 +1,7 @@
 'use client';
 import { Github } from 'lucide-react';
 import { useState } from 'react';
-import { signInUrl, type Me } from '../lib/client';
+import { errorMessage, signInUrl, type Me } from '../lib/client';
 
 /** Account form: create an account or sign in with email and password. Everyone needs an account. */
 export default function SignIn({
@@ -39,7 +39,7 @@ export default function SignIn({
         body: JSON.stringify({ email, password, name, next }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? 'Something went wrong. Try again.');
+      if (!res.ok) throw new Error(errorMessage(data) ?? 'Something went wrong. Try again.');
       location.href = data.next ?? next;
     } catch (err) {
       setError((err as Error).message);

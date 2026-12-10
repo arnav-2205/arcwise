@@ -12,6 +12,7 @@
     "dev:worker": "tsx watch --ignore ./.next --ignore ./.data server/worker.ts",
     "build": "next build",
     "start": "cross-env NODE_ENV=production tsx server/index.ts",
+    "start:web": "cross-env NODE_ENV=production tsx server/index.ts",
     "start:worker": "cross-env NODE_ENV=production tsx server/worker.ts",
     "test": "vitest run",
     "test:watch": "vitest",
